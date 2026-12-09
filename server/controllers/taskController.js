@@ -109,17 +109,161 @@ export const createTask = async (req, res) => {
 };
 export const getTasks = async (req, res) => {
   try {
+    const {
+      status,
+      department,
+      search,
+      skill,
+      proficiency,
+      priority,
+      durationMin,
+      durationMax,
+      projectManager,
+    } = req.query;
+
     const filter = {};
-    if (req.query.status) filter.status = req.query.status;
-    if (req.query.department) filter.department = req.query.department;
-    if (req.query.search)
-      filter.title = { $regex: req.query.search, $options: "i" };
-    const data = await populate(Task.find(filter).sort({ createdAt: -1 }));
-    res.json({ success: true, count: data.length, data });
+
+    // Basic filters
+    if (status) filter.status = status;
+    if (department) filter.department = department;
+    if (projectManager) {
+      if (!mongoose.isValidObjectId(projectManager)) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid project manager ID.",
+        });
+      }
+
+      filter.createdBy = projectManager;
+    }
+
+    // Search across title, department and description
+    if (search) {
+      const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+      filter.$or = [
+        { title: { $regex: escapedSearch, $options: "i" } },
+        { department: { $regex: escapedSearch, $options: "i" } },
+        { description: { $regex: escapedSearch, $options: "i" } },
+      ];
+    }
+
+    // Priority filter
+    if (priority) {
+      const validPriorities = ["LOW", "MEDIUM", "HIGH", "URGENT"];
+
+      if (!validPriorities.includes(priority.toUpperCase())) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid priority filter.",
+        });
+      }
+
+      filter.priority = priority.toUpperCase();
+    }
+
+    // Skill and proficiency filters
+    if (skill || proficiency) {
+      const skillConditions = {};
+
+      if (skill) {
+        if (mongoose.isValidObjectId(skill)) {
+          skillConditions.skill = skill;
+        } else {
+          const matchedSkill = await Skill.findOne({
+            name: { $regex: `^${skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" },
+          });
+
+          if (!matchedSkill) {
+            return res.json({
+              success: true,
+              count: 0,
+              data: [],
+            });
+          }
+
+          skillConditions.skill = matchedSkill._id;
+        }
+      }
+
+      if (proficiency !== undefined) {
+        const level = Number(proficiency);
+
+        if (!Number.isInteger(level) || level < 1 || level > 5) {
+          return res.status(400).json({
+            success: false,
+            message: "Proficiency must be between 1 and 5.",
+          });
+        }
+
+        skillConditions.minimumProficiency = { $lte: level };
+      }
+
+      filter.requiredSkills = { $elemMatch: skillConditions };
+    }
+
+    let data = await populate(
+      Task.find(filter).sort({ createdAt: -1 }),
+    );
+
+    // Duration filters (calculated from startDate and deadline)
+    if (durationMin !== undefined || durationMax !== undefined) {
+      const min = durationMin !== undefined ? Number(durationMin) : 0;
+      const max =
+        durationMax !== undefined ? Number(durationMax) : Infinity;
+
+      if (
+        !Number.isFinite(min) ||
+        min < 0 ||
+        (durationMax !== undefined &&
+          (!Number.isFinite(max) || max < min))
+      ) {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid duration range.",
+        });
+      }
+
+      const DAY_IN_MS = 24 * 60 * 60 * 1000;
+
+      data = data.filter((task) => {
+        if (!task.startDate || !task.deadline) return false;
+
+        const duration = Math.ceil(
+          (new Date(task.deadline) - new Date(task.startDate)) /
+            DAY_IN_MS,
+        );
+
+        return duration >= min && duration <= max;
+      });
+    }
+
+    // Priority sorting: URGENT > HIGH > MEDIUM > LOW
+    const priorityOrder = {
+      URGENT: 4,
+      HIGH: 3,
+      MEDIUM: 2,
+      LOW: 1,
+    };
+
+    data.sort(
+      (a, b) =>
+        priorityOrder[b.priority] - priorityOrder[a.priority] ||
+        new Date(b.createdAt) - new Date(a.createdAt),
+    );
+
+    res.json({
+      success: true,
+      count: data.length,
+      data,
+    });
   } catch (e) {
-    res
-      .status(500)
-      .json({ success: false, message: "Failed to retrieve tasks." });
+    console.error("Get tasks error:", e);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to retrieve tasks.",
+    });
   }
 };
 export const getTaskById = async (req, res) => {
