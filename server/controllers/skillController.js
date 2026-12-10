@@ -1,4 +1,77 @@
 import Skill from "../models/Skill.js";
+import {
+  normalizeSkillName,
+  levenshteinDistance,
+} from "../utils/skillMatcher.js";
+
+export const getSkillSuggestions = async (req, res) => {
+  try {
+    const query = req.query.q?.trim();
+
+    if (!query || query.length < 2 || query.length > 100) {
+      return res.status(400).json({
+        success: false,
+        message: "Enter a skill name containing 2-100 characters.",
+      });
+    }
+
+    const normalizedQuery = normalizeSkillName(query);
+
+    const skills = await Skill.find().select("name category");
+
+    const matches = skills
+      .map((skill) => {
+        const normalizedName = normalizeSkillName(skill.name);
+
+        const distance = levenshteinDistance(
+          normalizedQuery,
+          normalizedName
+        );
+
+        return {
+          skill,
+          distance,
+          exact: normalizedQuery === normalizedName,
+        };
+      })
+      .filter(({ exact, distance, skill }) => {
+        if (exact) return true;
+
+        const normalizedName = normalizeSkillName(skill.name);
+        const maxDistance = normalizedQuery.length <= 8 ? 2 : 3;
+
+        return (
+          distance <= maxDistance ||
+          normalizedName.includes(normalizedQuery) ||
+          normalizedQuery.includes(normalizedName)
+        );
+      })
+      .sort((a, b) => {
+        if (a.exact !== b.exact) return a.exact ? -1 : 1;
+        return a.distance - b.distance;
+      })
+      .slice(0, 8)
+      .map(({ skill, exact }) => ({
+        _id: skill._id,
+        name: skill.name,
+        category: skill.category,
+        matchType: exact ? "EXACT" : "SUGGESTION",
+      }));
+
+    res.json({
+      success: true,
+      query,
+      count: matches.length,
+      data: matches,
+    });
+  } catch (error) {
+    res.status(500).json({
+      success: false,
+      message: "Failed to retrieve skill suggestions.",
+    });
+  }
+};
+
 export const createSkill = async (req, res) => {
   try {
     const { name, category } = req.body;
