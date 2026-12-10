@@ -389,7 +389,7 @@ export default function App() {
   const nav = [
     { id: "overview", label: "Overview", icon: LayoutDashboard, show: true },
     { id: "tasks", label: "Task marketplace", icon: Briefcase, show: true },
-    { id: 'my-tasks', label: 'My Tasks', icon: Activity, show: true },
+    { id: "my-tasks", label: "My Tasks", icon: Activity, show: true },
     {
       id: "my-interests",
       label: "My interests",
@@ -419,7 +419,7 @@ export default function App() {
     { id: "admin", label: "Administration", icon: UserRound, show: isAdmin },
     { id: "audit", label: "Audit trail", icon: FileText, show: isAdmin },
   ].filter((x) => x.show);
-  
+
   const activeTitle = nav.find((x) => x.id === view)?.label || "Overview";
   return (
     <div className="app-shell">
@@ -518,7 +518,7 @@ export default function App() {
               }
             />
           )}
-          {view === 'my-tasks' && <MyTasks items={data.interests}/>}
+          {view === "my-tasks" && <MyTasks items={data.interests} />}
           {view === "skills" && (
             <MySkillsPanel
               user={user}
@@ -778,26 +778,26 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const appliedTaskIds = new Set(
-  interests
-    .filter((i) =>
-      [
-        'PENDING_MANAGER_APPROVAL',
-        'PENDING_TASK_MANAGER_DECISION',
-        'SELECTED',
-      ].includes(i.status)
-    )
-    .map((i) => idOf(i.task))
-);
+    interests
+      .filter((i) =>
+        [
+          "PENDING_MANAGER_APPROVAL",
+          "PENDING_TASK_MANAGER_DECISION",
+          "SELECTED",
+        ].includes(i.status),
+      )
+      .map((i) => idOf(i.task)),
+  );
 
-const list = tasks.filter(
-  (t) =>
-    idOf(t.createdBy) !== user._id &&
-    ['OPEN', 'IN_PROGRESS'].includes(t.status) &&
-    !appliedTaskIds.has(t._id) &&
-    `${t.title} ${t.department} ${t.description}`
-      .toLowerCase()
-      .includes(q.toLowerCase())
-);
+  const list = tasks.filter(
+    (t) =>
+      idOf(t.createdBy) !== user._id &&
+      ["OPEN", "IN_PROGRESS"].includes(t.status) &&
+      !appliedTaskIds.has(t._id) &&
+      `${t.title} ${t.department} ${t.description}`
+        .toLowerCase()
+        .includes(q.toLowerCase()),
+  );
   return (
     <>
       <SectionHead
@@ -818,7 +818,19 @@ const list = tasks.filter(
       {error && <div className="alert error">{error}</div>}
       <div className="card-grid">
         {list.map((t) => {
-          const existing = interests.find((i) => idOf(i.task) === t._id);
+          const activeStatuses = [
+            "PENDING_MANAGER_APPROVAL",
+            "PENDING_TASK_MANAGER_DECISION",
+            "SELECTED",
+          ];
+
+          const existing = interests.find(
+            (i) => idOf(i.task) === t._id && activeStatuses.includes(i.status),
+          );
+
+          const wasWithdrawn = interests.some(
+            (i) => idOf(i.task) === t._id && i.status === "WITHDRAWN",
+          );
           return (
             <article className="task-card" key={t._id}>
               <div className="task-top">
@@ -876,7 +888,11 @@ const list = tasks.filter(
                       }
                     }}
                   >
-                    {busy === t._id ? "Submitting…" : "Express interest"}
+                    {busy === t._id
+                      ? "Submitting…"
+                      : wasWithdrawn
+                        ? "Re-apply"
+                        : "Express interest"}
                   </button>
                 </>
               )}
@@ -952,33 +968,30 @@ function MyInterests({ items, onWithdraw }) {
 function MyTasks({ items }) {
   const activeItems = items.filter((i) =>
     [
-      'PENDING_MANAGER_APPROVAL',
-      'PENDING_TASK_MANAGER_DECISION',
-      'SELECTED',
-    ].includes(i.status)
+      "PENDING_MANAGER_APPROVAL",
+      "PENDING_TASK_MANAGER_DECISION",
+      "SELECTED",
+    ].includes(i.status),
   );
 
   const pending = activeItems.filter((i) =>
-    [
-      'PENDING_MANAGER_APPROVAL',
-      'PENDING_TASK_MANAGER_DECISION',
-    ].includes(i.status)
+    ["PENDING_MANAGER_APPROVAL", "PENDING_TASK_MANAGER_DECISION"].includes(
+      i.status,
+    ),
   );
 
-  const selected = activeItems.filter(
-    (i) => i.status === 'SELECTED'
-  );
+  const selected = activeItems.filter((i) => i.status === "SELECTED");
 
   const TaskCard = ({ item }) => (
     <article className="task-card">
       <div className="task-top">
         <span className="badge open">
-          {item.status === 'SELECTED' ? 'IN PROGRESS' : 'AWAITING APPROVAL'}
+          {item.status === "SELECTED" ? "IN PROGRESS" : "AWAITING APPROVAL"}
         </span>
-        <Status value={item.status}/>
+        <Status value={item.status} />
       </div>
 
-      <h3>{item.task?.title || 'Task'}</h3>
+      <h3>{item.task?.title || "Task"}</h3>
 
       <div className="task-meta">
         <span>{item.task?.department}</span>
@@ -1010,10 +1023,10 @@ function MyTasks({ items }) {
 
         <div className="card-grid">
           {pending.map((item) => (
-            <TaskCard key={item._id} item={item}/>
+            <TaskCard key={item._id} item={item} />
           ))}
           {!pending.length && (
-            <Empty text="No applications are awaiting approval."/>
+            <Empty text="No applications are awaiting approval." />
           )}
         </div>
       </section>
@@ -1029,11 +1042,9 @@ function MyTasks({ items }) {
 
         <div className="card-grid">
           {selected.map((item) => (
-            <TaskCard key={item._id} item={item}/>
+            <TaskCard key={item._id} item={item} />
           ))}
-          {!selected.length && (
-            <Empty text="You have no accepted tasks yet."/>
-          )}
+          {!selected.length && <Empty text="You have no accepted tasks yet." />}
         </div>
       </section>
     </>

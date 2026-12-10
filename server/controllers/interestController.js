@@ -54,12 +54,57 @@ export const createInterest = async (req, res) => {
           success: false,
           message: "Assigned home manager is unavailable.",
         });
-    const doc = await Interest.create({
-      employee: req.employee._id,
-      task: task._id,
-      teamManager: manager._id,
-      employeeNote,
+    let doc = await Interest.findOne({
+  employee: req.employee._id,
+  task: task._id,
+});
+
+if (doc) {
+  if (doc.status !== "WITHDRAWN") {
+    return res.status(409).json({
+      success: false,
+      message: "You already have an application for this task.",
     });
+  }
+
+  // Reuse the withdrawn record so its history is preserved.
+  doc.teamManager = manager._id;
+  doc.managerStatus = "PENDING";
+  doc.managerRemarks = "";
+  doc.taskManagerStatus = "PENDING";
+  doc.taskManagerRemarks = "";
+  doc.status = "PENDING_MANAGER_APPROVAL";
+  doc.employeeNote = employeeNote;
+
+  doc.decisionHistory.push({
+    stage: "EMPLOYEE",
+    decision: "REAPPLIED",
+    actor: req.employee._id,
+  });
+
+  await doc.save();
+
+  await AuditLog.create({
+    actor: req.employee._id,
+    action: "INTEREST_REAPPLIED",
+    entityType: "Interest",
+    entityId: doc._id,
+  });
+} else {
+  doc = await Interest.create({
+    employee: req.employee._id,
+    task: task._id,
+    teamManager: manager._id,
+    employeeNote,
+  });
+
+  await AuditLog.create({
+    actor: req.employee._id,
+    action: "INTEREST_SUBMITTED",
+    entityType: "Interest",
+    entityId: doc._id,
+  });
+}
     await AuditLog.create({
       actor: req.employee._id,
       action: "INTEREST_SUBMITTED",
