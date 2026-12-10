@@ -777,6 +777,20 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
   const [notes, setNotes] = useState({});
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+
+  const [filters, setFilters] = useState({
+    skill: "",
+    proficiency: "",
+    priority: "",
+    durationMin: "",
+    durationMax: "",
+    projectManager: "",
+  });
+
+  const updateFilter = (key, value) => {
+    setFilters((prev) => ({ ...prev, [key]: value }));
+  };
+
   const appliedTaskIds = new Set(
     interests
       .filter((i) =>
@@ -789,22 +803,105 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
       .map((i) => idOf(i.task)),
   );
 
-  const list = tasks.filter(
-    (t) =>
-      idOf(t.createdBy) !== user._id &&
-      ["OPEN", "IN_PROGRESS"].includes(t.status) &&
-      !appliedTaskIds.has(t._id) &&
-      `${t.title} ${t.department} ${t.description}`
-        .toLowerCase()
-        .includes(q.toLowerCase()),
-  );
+  const projectManagers = [
+    ...new Map(
+      tasks
+        .filter((t) => t.createdBy?._id)
+        .map((t) => [t.createdBy._id, t.createdBy]),
+    ).values(),
+  ];
+
+  const list = tasks
+    .filter((t) => {
+      if (idOf(t.createdBy) === user._id) return false;
+
+      if (!["OPEN", "IN_PROGRESS"].includes(t.status)) return false;
+
+      if (appliedTaskIds.has(t._id)) return false;
+
+      const searchText =
+        `${t.title} ${t.department} ${t.description}`.toLowerCase();
+
+      if (!searchText.includes(q.toLowerCase())) return false;
+
+      if (filters.priority && t.priority !== filters.priority) return false;
+
+      if (
+        filters.projectManager &&
+        idOf(t.createdBy) !== filters.projectManager
+      ) return false;
+
+      if (filters.skill) {
+        const matchingSkill = (t.requiredSkills || []).find(
+          (r) => idOf(r.skill) === filters.skill,
+        );
+
+        if (!matchingSkill) return false;
+
+        if (
+          filters.proficiency &&
+          matchingSkill.minimumProficiency > Number(filters.proficiency)
+        ) return false;
+      } else if (filters.proficiency) {
+        const hasMatchingLevel = (t.requiredSkills || []).some(
+          (r) => r.minimumProficiency <= Number(filters.proficiency),
+        );
+
+        if (!hasMatchingLevel) return false;
+      }
+
+      if (filters.durationMin || filters.durationMax) {
+        if (!t.startDate || !t.deadline) return false;
+
+        const duration = Math.ceil(
+          (new Date(t.deadline) - new Date(t.startDate)) /
+            (1000 * 60 * 60 * 24),
+        );
+
+        if (
+          filters.durationMin &&
+          duration < Number(filters.durationMin)
+        ) return false;
+
+        if (
+          filters.durationMax &&
+          duration > Number(filters.durationMax)
+        ) return false;
+      }
+
+      return true;
+    })
+    .sort((a, b) => {
+      const order = { URGENT: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+
+      return (
+        (order[b.priority] || 0) - (order[a.priority] || 0) ||
+        new Date(b.createdAt) - new Date(a.createdAt)
+      );
+    });
+
+  const clearFilters = () => {
+    setFilters({
+      skill: "",
+      proficiency: "",
+      priority: "",
+      durationMin: "",
+      durationMax: "",
+      projectManager: "",
+    });
+    setQ("");
+  };
+
   return (
     <>
       <SectionHead
         title="Available opportunities"
         subtitle="Browse open assignments and express interest. Your home manager reviews your request first."
       />
-      <div className="toolbar">
+
+      <div className="panel form-panel">
+        <h3>Find the right opportunity</h3>
+
         <div className="searchbox">
           <Search size={16} />
           <input
@@ -813,9 +910,82 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
             onChange={(e) => setQ(e.target.value)}
           />
         </div>
-        <span className="muted">{list.length} available</span>
+
+        <div className="grid3 mt-5">
+          <SelectField
+            label="Required skill"
+            value={filters.skill}
+            onChange={(v) => updateFilter("skill", v)}
+            options={skills.map((s) => ({
+              value: s._id,
+              label: s.name,
+            }))}
+          />
+
+          <SelectField
+            label="Minimum proficiency you can meet"
+            value={filters.proficiency}
+            onChange={(v) => updateFilter("proficiency", v)}
+            options={[1, 2, 3, 4, 5].map((n) => ({
+              value: String(n),
+              label: `Level ${n} (${PROF[n - 1]})`,
+            }))}
+          />
+
+          <SelectField
+            label="Priority"
+            value={filters.priority}
+            onChange={(v) => updateFilter("priority", v)}
+            options={["URGENT", "HIGH", "MEDIUM", "LOW"].map((p) => ({
+              value: p,
+              label: p,
+            }))}
+          />
+
+          <SelectField
+            label="Project Manager"
+            value={filters.projectManager}
+            onChange={(v) => updateFilter("projectManager", v)}
+            options={projectManagers.map((p) => ({
+              value: p._id,
+              label: p.name,
+            }))}
+          />
+
+          <Field
+            label="Minimum duration (days)"
+            type="number"
+            min="0"
+            value={filters.durationMin}
+            onChange={(e) => updateFilter("durationMin", e.target.value)}
+          />
+
+          <Field
+            label="Maximum duration (days)"
+            type="number"
+            min="0"
+            value={filters.durationMax}
+            onChange={(e) => updateFilter("durationMax", e.target.value)}
+          />
+        </div>
+
+        <div className="form-actions">
+          <span className="muted">
+            {list.length} opportunities found
+          </span>
+
+          <button
+            className="btn secondary"
+            type="button"
+            onClick={clearFilters}
+          >
+            Clear filters
+          </button>
+        </div>
       </div>
+
       {error && <div className="alert error">{error}</div>}
+
       <div className="card-grid">
         {list.map((t) => {
           const activeStatuses = [
@@ -825,12 +995,17 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
           ];
 
           const existing = interests.find(
-            (i) => idOf(i.task) === t._id && activeStatuses.includes(i.status),
+            (i) =>
+              idOf(i.task) === t._id &&
+              activeStatuses.includes(i.status),
           );
 
           const wasWithdrawn = interests.some(
-            (i) => idOf(i.task) === t._id && i.status === "WITHDRAWN",
+            (i) =>
+              idOf(i.task) === t._id &&
+              i.status === "WITHDRAWN",
           );
+
           return (
             <article className="task-card" key={t._id}>
               <div className="task-top">
@@ -839,15 +1014,20 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
                 >
                   {t.priority || "MEDIUM"}
                 </span>
+
                 <span className="badge open">{t.status}</span>
               </div>
+
               <h3>{t.title}</h3>
               <p>{t.description}</p>
+
               <div className="task-meta">
                 <span>{t.department}</span>
                 <span>Team size: {t.teamSize}</span>
+                <span>Project Manager: {t.createdBy?.name || "—"}</span>
                 <span>Deadline: {fmtDate(t.deadline)}</span>
               </div>
+
               <div className="skill-chips">
                 {(t.requiredSkills || []).map((r) => (
                   <span key={idOf(r.skill)}>
@@ -859,6 +1039,7 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
                   </span>
                 ))}
               </div>
+
               {existing ? (
                 <div className="status-note">
                   Interest status:{" "}
@@ -870,15 +1051,20 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
                     placeholder="Add a short note for your home manager (optional)"
                     value={notes[t._id] || ""}
                     onChange={(e) =>
-                      setNotes((p) => ({ ...p, [t._id]: e.target.value }))
+                      setNotes((p) => ({
+                        ...p,
+                        [t._id]: e.target.value,
+                      }))
                     }
                   />
+
                   <button
                     className="btn primary full"
                     disabled={busy === t._id}
                     onClick={async () => {
                       setBusy(t._id);
                       setError("");
+
                       try {
                         await onInterest(t._id, notes[t._id] || "");
                       } catch (e) {
@@ -899,7 +1085,10 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
             </article>
           );
         })}
-        {!list.length && <Empty text="No open tasks match your search." />}
+
+        {!list.length && (
+          <Empty text="No open tasks match your search and filters." />
+        )}
       </div>
     </>
   );
