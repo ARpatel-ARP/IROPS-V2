@@ -7,6 +7,7 @@ import {
   getSkillSuggestions,
 } from "../controllers/skillController.js";
 import { protect, authorizeRoles } from "../middleware/authmiddleware.js";
+
 const router = express.Router();
 router.get("/", protect, getSkills);
 router.get("/suggestions", protect, getSkillSuggestions);

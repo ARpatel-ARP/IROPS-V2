@@ -829,7 +829,8 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
       if (
         filters.projectManager &&
         idOf(t.createdBy) !== filters.projectManager
-      ) return false;
+      )
+        return false;
 
       if (filters.skill) {
         const matchingSkill = (t.requiredSkills || []).find(
@@ -841,7 +842,8 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
         if (
           filters.proficiency &&
           matchingSkill.minimumProficiency > Number(filters.proficiency)
-        ) return false;
+        )
+          return false;
       } else if (filters.proficiency) {
         const hasMatchingLevel = (t.requiredSkills || []).some(
           (r) => r.minimumProficiency <= Number(filters.proficiency),
@@ -858,15 +860,11 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
             (1000 * 60 * 60 * 24),
         );
 
-        if (
-          filters.durationMin &&
-          duration < Number(filters.durationMin)
-        ) return false;
+        if (filters.durationMin && duration < Number(filters.durationMin))
+          return false;
 
-        if (
-          filters.durationMax &&
-          duration > Number(filters.durationMax)
-        ) return false;
+        if (filters.durationMax && duration > Number(filters.durationMax))
+          return false;
       }
 
       return true;
@@ -970,9 +968,7 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
         </div>
 
         <div className="form-actions">
-          <span className="muted">
-            {list.length} opportunities found
-          </span>
+          <span className="muted">{list.length} opportunities found</span>
 
           <button
             className="btn secondary"
@@ -995,15 +991,11 @@ function TaskMarketplace({ user, tasks, interests, skills, onInterest }) {
           ];
 
           const existing = interests.find(
-            (i) =>
-              idOf(i.task) === t._id &&
-              activeStatuses.includes(i.status),
+            (i) => idOf(i.task) === t._id && activeStatuses.includes(i.status),
           );
 
           const wasWithdrawn = interests.some(
-            (i) =>
-              idOf(i.task) === t._id &&
-              i.status === "WITHDRAWN",
+            (i) => idOf(i.task) === t._id && i.status === "WITHDRAWN",
           );
 
           return (
@@ -1244,6 +1236,11 @@ function MySkillsPanel({ user, skills, onSave }) {
   const [newProficiency, setNewProficiency] = useState({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [skillQuery, setSkillQuery] = useState("");
+  const [suggestions, setSuggestions] = useState([]);
+  const [searching, setSearching] = useState(false);
+  const [suggestionError, setSuggestionError] = useState("");
+
   useEffect(() => {
     const current = {};
     (user.skills || []).forEach((item) => {
@@ -1253,6 +1250,38 @@ function MySkillsPanel({ user, skills, onSave }) {
     setSelected(current);
     setNewProficiency({});
   }, [user]);
+  useEffect(() => {
+    const query = skillQuery.trim();
+
+    if (query.length < 2) {
+      setSuggestions([]);
+      setSuggestionError("");
+      return;
+    }
+
+    const timer = setTimeout(async () => {
+      try {
+        setSearching(true);
+        setSuggestionError("");
+
+        const response = await get(
+          `/skills/suggestions?q=${encodeURIComponent(query)}`,
+        );
+
+        setSuggestions(response.data || []);
+      } catch (error) {
+        setSuggestions([]);
+        setSuggestionError(
+          error.message || "Could not fetch skill suggestions.",
+        );
+      } finally {
+        setSearching(false);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [skillQuery]);
+
   const assignedIds = Object.keys(selected);
   const assignedSkills = skills.filter((skill) =>
     assignedIds.includes(skill._id),
