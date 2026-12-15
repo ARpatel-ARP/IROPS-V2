@@ -1395,6 +1395,81 @@ function MySkillsPanel({ user, skills, onSave }) {
         )}
       </section>
       <section className="panel skills-section">
+  <div className="skills-section-head">
+    <div>
+      <h3>Find a Skill</h3>
+      <p>Search by skill name. We'll suggest matching company skills.</p>
+    </div>
+  </div>
+
+  <input
+    type="text"
+    className="search-input"
+    placeholder="Try Node.js, nodejs, React, or SCADA..."
+    value={skillQuery}
+    onChange={(e) => setSkillQuery(e.target.value)}
+  />
+
+  {searching && <p>Searching skills...</p>}
+
+  {suggestionError && (
+    <div className="alert error">{suggestionError}</div>
+  )}
+
+  {skillQuery.trim().length >= 2 &&
+    !searching &&
+    !suggestionError &&
+    suggestions.length === 0 && (
+      <p>No matching skills found in the company catalogue.</p>
+    )}
+
+  {suggestions
+    .filter((skill) => !assignedIds.includes(skill._id))
+    .map((skill) => (
+      <article className="available-skill-card" key={skill._id}>
+        <div className="available-skill-info">
+          <b>{skill.name}</b>
+          <span>
+            {skill.category || "General"} · {skill.matchType} match
+          </span>
+        </div>
+
+        <label className="available-proficiency">
+          <span>Your proficiency</span>
+          <select
+            value={newProficiency[skill._id] || ""}
+            onChange={(e) =>
+              setNewProficiency((prev) => ({
+                ...prev,
+                [skill._id]: e.target.value,
+              }))
+            }
+          >
+            <option value="">Choose level</option>
+            {[1, 2, 3, 4, 5].map((n) => (
+              <option value={n} key={n}>
+                {n} — {PROF[n - 1]}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <button
+          className="btn secondary small"
+          type="button"
+          onClick={() => {
+            addSkill(skill._id);
+            setSkillQuery("");
+            setSuggestions([]);
+          }}
+          disabled={!newProficiency[skill._id]}
+        >
+          <Plus size={14} /> Add to My Skills
+        </button>
+      </article>
+    ))}
+</section>
+      <section className="panel skills-section">
         <div className="skills-section-head">
           <div>
             <h3>Available Skills</h3>
