@@ -3,6 +3,7 @@ import cors from "cors";
 import mongoose from "mongoose";
 import matchingRoutes from "./routes/matchingRoutes.js";
 import skillRoutes from "./routes/skillRoutes.js";
+import skillRequestRoutes from "./routes/skillRequestRoutes.js";
 import employeeRoutes from "./routes/employeeRoutes.js";
 import taskRoutes from "./routes/taskRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
@@ -11,6 +12,7 @@ import teamRoutes from "./routes/teamRoutes.js";
 import auditRoutes from "./routes/auditRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
 import { protect } from "./middleware/authmiddleware.js";
+
 const app = express();
 app.use(
   cors({
@@ -38,6 +40,7 @@ app.get("/api/health/db", (req, res) => {
 });
 app.use("/api/auth", authRoutes);
 app.use("/api/skills", skillRoutes);
+app.use("/api/skill-requests", skillRequestRoutes);
 app.use("/api/employees", employeeRoutes);
 app.use("/api/tasks", taskRoutes);
 app.use("/api/matching", matchingRoutes);
