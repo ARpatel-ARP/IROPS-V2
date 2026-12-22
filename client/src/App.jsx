@@ -1270,7 +1270,30 @@ function MySkillsPanel({ user, skills, onSave }) {
       return;
     }
 
-    const submitSkillRequest = async (e) => {
+    const timer = setTimeout(async () => {
+      try {
+        setSearching(true);
+        setSuggestionError("");
+
+        const response = await get(
+          `/skills/suggestions?q=${encodeURIComponent(query)}`,
+        );
+
+        setSuggestions(response.data || []);
+      } catch (error) {
+        setSuggestions([]);
+        setSuggestionError(
+          error.message || "Could not fetch skill suggestions.",
+        );
+      } finally {
+        setSearching(false);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [skillQuery]);
+
+  const submitSkillRequest = async (e) => {
   e.preventDefault();
 
   setRequesting(true);
@@ -1295,34 +1318,13 @@ function MySkillsPanel({ user, skills, onSave }) {
 
     setShowRequestForm(false);
   } catch (error) {
-    setRequestMessage(error.message || "Could not submit skill request.");
+    setRequestMessage(
+      error.message || "Could not submit skill request."
+    );
   } finally {
     setRequesting(false);
   }
 };
-
-    const timer = setTimeout(async () => {
-      try {
-        setSearching(true);
-        setSuggestionError("");
-
-        const response = await get(
-          `/skills/suggestions?q=${encodeURIComponent(query)}`,
-        );
-
-        setSuggestions(response.data || []);
-      } catch (error) {
-        setSuggestions([]);
-        setSuggestionError(
-          error.message || "Could not fetch skill suggestions.",
-        );
-      } finally {
-        setSearching(false);
-      }
-    }, 300);
-
-    return () => clearTimeout(timer);
-  }, [skillQuery]);
 
   const assignedIds = Object.keys(selected);
   const assignedSkills = skills.filter((skill) =>
