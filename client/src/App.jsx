@@ -231,6 +231,7 @@ export default function App() {
     selectedCandidates: [],
     teams: [],
     roleRequests: [],
+    skillRequests: [],
     audit: [],
   });
   const [loading, setLoading] = useState(false);
@@ -279,6 +280,7 @@ export default function App() {
         selectedCandidates: [],
         teams: [],
         roleRequests: [],
+        skillRequests: [],
         audit: [],
       };
       const jobs = [];
@@ -313,6 +315,11 @@ export default function App() {
           get("/auth/role-requests")
             .then((r) => {
               next.roleRequests = r.data || [];
+            })
+            .catch(() => {}),
+             get("/skill-requests")
+            .then((r) => {
+              next.skillRequests = r.data || [];
             })
             .catch(() => {}),
           get("/audit?limit=100")
@@ -1294,37 +1301,35 @@ function MySkillsPanel({ user, skills, onSave }) {
   }, [skillQuery]);
 
   const submitSkillRequest = async (e) => {
-  e.preventDefault();
+    e.preventDefault();
 
-  setRequesting(true);
-  setRequestMessage("");
-  setRequestMatches([]);
+    setRequesting(true);
+    setRequestMessage("");
+    setRequestMatches([]);
 
-  try {
-    const response = await post("/skill-requests", requestForm);
+    try {
+      const response = await post("/skill-requests", requestForm);
 
-    setRequestMessage(
-      response.message || "Skill request submitted successfully."
-    );
+      setRequestMessage(
+        response.message || "Skill request submitted successfully.",
+      );
 
-    setRequestMatches(response.potentialMatches || []);
+      setRequestMatches(response.potentialMatches || []);
 
-    setRequestForm({
-      name: "",
-      category: "",
-      description: "",
-      justification: "",
-    });
+      setRequestForm({
+        name: "",
+        category: "",
+        description: "",
+        justification: "",
+      });
 
-    setShowRequestForm(false);
-  } catch (error) {
-    setRequestMessage(
-      error.message || "Could not submit skill request."
-    );
-  } finally {
-    setRequesting(false);
-  }
-};
+      setShowRequestForm(false);
+    } catch (error) {
+      setRequestMessage(error.message || "Could not submit skill request.");
+    } finally {
+      setRequesting(false);
+    }
+  };
 
   const assignedIds = Object.keys(selected);
   const assignedSkills = skills.filter((skill) =>
@@ -1512,7 +1517,7 @@ function MySkillsPanel({ user, skills, onSave }) {
               </button>
             </article>
           ))}
-              {skillQuery.trim().length >= 2 && (
+        {skillQuery.trim().length >= 2 && (
           <div style={{ marginTop: "16px" }}>
             <button
               type="button"
@@ -1537,8 +1542,8 @@ function MySkillsPanel({ user, skills, onSave }) {
               >
                 <h3>Request a New Skill</h3>
                 <p>
-                  Your request will be reviewed by an administrator before
-                  the skill is added to the company catalogue.
+                  Your request will be reviewed by an administrator before the
+                  skill is added to the company catalogue.
                 </p>
 
                 <label>
@@ -1605,7 +1610,9 @@ function MySkillsPanel({ user, skills, onSave }) {
                   />
                 </label>
 
-                <div style={{ display: "flex", gap: "10px", marginTop: "12px" }}>
+                <div
+                  style={{ display: "flex", gap: "10px", marginTop: "12px" }}
+                >
                   <button
                     type="submit"
                     className="btn primary"
@@ -1628,11 +1635,7 @@ function MySkillsPanel({ user, skills, onSave }) {
           </div>
         )}
 
-        {requestMessage && (
-          <div className="alert">
-            {requestMessage}
-          </div>
-        )}
+        {requestMessage && <div className="alert">{requestMessage}</div>}
       </section>
       <section className="panel skills-section">
         <div className="skills-section-head">
