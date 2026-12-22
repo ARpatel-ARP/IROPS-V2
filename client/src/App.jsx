@@ -1512,6 +1512,127 @@ function MySkillsPanel({ user, skills, onSave }) {
               </button>
             </article>
           ))}
+              {skillQuery.trim().length >= 2 && (
+          <div style={{ marginTop: "16px" }}>
+            <button
+              type="button"
+              className="btn secondary small"
+              onClick={() => {
+                setRequestForm((prev) => ({
+                  ...prev,
+                  name: skillQuery.trim(),
+                }));
+                setRequestMessage("");
+                setShowRequestForm(true);
+              }}
+            >
+              <Plus size={14} /> Can't find your skill? Request a new skill
+            </button>
+
+            {showRequestForm && (
+              <form
+                onSubmit={submitSkillRequest}
+                className="panel"
+                style={{ marginTop: "16px", padding: "16px" }}
+              >
+                <h3>Request a New Skill</h3>
+                <p>
+                  Your request will be reviewed by an administrator before
+                  the skill is added to the company catalogue.
+                </p>
+
+                <label>
+                  Skill name
+                  <input
+                    className="search-input"
+                    required
+                    value={requestForm.name}
+                    onChange={(e) =>
+                      setRequestForm((prev) => ({
+                        ...prev,
+                        name: e.target.value,
+                      }))
+                    }
+                    placeholder="Enter skill name"
+                  />
+                </label>
+
+                <label>
+                  Category
+                  <input
+                    className="search-input"
+                    required
+                    value={requestForm.category}
+                    onChange={(e) =>
+                      setRequestForm((prev) => ({
+                        ...prev,
+                        category: e.target.value,
+                      }))
+                    }
+                    placeholder="e.g. Programming, Cloud, Automation"
+                  />
+                </label>
+
+                <label>
+                  Description
+                  <textarea
+                    className="search-input"
+                    required
+                    value={requestForm.description}
+                    onChange={(e) =>
+                      setRequestForm((prev) => ({
+                        ...prev,
+                        description: e.target.value,
+                      }))
+                    }
+                    placeholder="Briefly describe this skill"
+                  />
+                </label>
+
+                <label>
+                  Why should this skill be added?
+                  <textarea
+                    className="search-input"
+                    required
+                    value={requestForm.justification}
+                    onChange={(e) =>
+                      setRequestForm((prev) => ({
+                        ...prev,
+                        justification: e.target.value,
+                      }))
+                    }
+                    placeholder="Explain why this skill is relevant"
+                  />
+                </label>
+
+                <div style={{ display: "flex", gap: "10px", marginTop: "12px" }}>
+                  <button
+                    type="submit"
+                    className="btn primary"
+                    disabled={requesting}
+                  >
+                    {requesting ? "Submitting..." : "Submit Request"}
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    onClick={() => setShowRequestForm(false)}
+                    disabled={requesting}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+
+        {requestMessage && (
+          <div className="alert">
+            {requestMessage}
+          </div>
+        )}
       </section>
       <section className="panel skills-section">
         <div className="skills-section-head">
