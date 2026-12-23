@@ -317,7 +317,7 @@ export default function App() {
               next.roleRequests = r.data || [];
             })
             .catch(() => {}),
-             get("/skill-requests")
+          get("/skill-requests")
             .then((r) => {
               next.skillRequests = r.data || [];
             })
@@ -617,6 +617,22 @@ export default function App() {
               employees={data.employees}
               skills={data.skills}
               roleRequests={data.roleRequests}
+              skillRequests={data.skillRequests}
+              onSkillRequestApprove={(id, existingSkillId) =>
+                act(
+                  () =>
+                    patch(`/skill-requests/${id}/approve`, {
+                      existingSkillId: existingSkillId || undefined,
+                    }),
+                  "Skill request approved.",
+                )
+              }
+              onSkillRequestReject={(id, reason) =>
+                act(
+                  () => patch(`/skill-requests/${id}/reject`, { reason }),
+                  "Skill request rejected.",
+                )
+              }
               onCreate={(body) =>
                 act(() => post("/employees", body), "Employee account created.")
               }
@@ -2250,6 +2266,9 @@ function AdminPanel({
   employees,
   skills,
   roleRequests,
+   skillRequests,
+  onSkillRequestApprove,
+  onSkillRequestReject,
   onCreate,
   onRole,
   onEmployeeUpdate,
