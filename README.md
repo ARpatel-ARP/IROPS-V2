@@ -1,71 +1,64 @@
-# IROPS — Integrated JavaScript application
+# IROPS — Integrated Resource & Operations Planning System
 
-This package combines the supplied Bolt React prototype with the supplied Express/MongoDB backend. The frontend source has been converted from TypeScript/TSX to JavaScript/JSX. No original Git history, `.env` secrets, `node_modules`, or build output is included.
+IROPS is a JavaScript MERN application for employee skills, task discovery, two-stage approvals, project assignments, temporary teams, availability and progress tracking.
 
-## Structure
+## Project structure
+- `client/` — React 18 + Vite frontend.
+- `server/` — Express 5 + Mongoose API.
 
-- `client/` — Vite + React JavaScript frontend.
-- `server/` — supplied Express/Mongoose backend, plus a selected-candidate read endpoint used by the temporary-team UI.
+## Prerequisites
+- Node.js 20 or newer (Node 22 recommended).
+- MongoDB 6+ (local or MongoDB Atlas).
 
-## Run locally
+## 1. Configure and start the backend
+Open PowerShell in the project root:
+```powershell
+cd server
+Copy-Item .env.example .env
+npm install
+```
+Edit `server/.env` and set `MONGO_URI`, a unique `JWT_SECRET` (32+ random characters), and `CLIENT_URL`. Then run:
+```powershell
+npm run check
+npm test
+npm run dev
+```
+The API listens on `http://localhost:5000` by default. For a first installation, bootstrap the first administrator using the optional `BOOTSTRAP_ADMIN_*` values in `.env` and `npm run bootstrap-admin`; remove those bootstrap values after success.
 
-### Backend
+## 2. Configure and start the frontend
+Open a second PowerShell terminal in the project root:
+```powershell
+cd client
+Copy-Item .env.example .env
+npm install
+```
+The default `VITE_API_URL` is `http://localhost:5000/api`. Start the app:
+```powershell
+npm run build
+npm run dev
+```
+Open the local Vite URL shown in the terminal (normally `http://localhost:5173`).
 
-1. Open a terminal in `server/`.
-2. Run `npm install`.
-3. Copy `.env.example` to `.env` and set `MONGO_URI`, `JWT_SECRET`, and `CLIENT_URL`.
-4. Run `npm run dev`.
+## Core workflow
+1. An employee maintains their skill profile and can request a skill missing from the catalogue. Name normalization and fuzzy matching flag likely duplicates for admin review; employees can track request status and administrators can link a request to an existing skill or approve it as new.
+2. An employee applies to an open or in-progress task. Their assigned Home Manager approves or rejects the request.
+3. The task owner (Task Manager) makes the final selection. Selection checks task capacity and the employee's overlapping daily workload.
+4. Accepted employees are automatically synchronized into the task's temporary team. Managers can also create/manage project teams and remove memberships.
+5. Task Managers update task progress and status. Notifications are generated for key workflow events; audit records are retained for administrative review.
 
-### Frontend
+## Availability rule
+Each task has an `allocationHoursPerDay` value per assigned employee (default 4 hours). IROPS uses an 8-hour workday. When a Task Manager accepts an employee, the backend sums that employee's already-selected assignments with overlapping task dates. The new assignment is blocked if the combined daily allocation exceeds 8 hours. The Home Manager and Task Manager queues display the calculated availability.
 
-1. Open another terminal in `client/`.
-2. Run `npm install`.
-3. Copy `.env.example` to `.env` (change `VITE_API_URL` if the API is hosted elsewhere).
-4. Run `npm run dev` and open the Vite URL shown in the terminal.
+## Roles
+- `EMPLOYEE` — profile, skills, task marketplace, applications and notifications.
+- `TEAM_MANAGER` — reviews applications from employees assigned to them as Home Manager.
+- `TASK_MANAGER` — creates tasks, reviews approved candidates, manages teams and progress.
+- `ADMIN` — employee/role/skill administration, skill request review and audit access.
 
-The frontend defaults to `http://localhost:5000/api`.
+Self-registration grants only `EMPLOYEE`. Elevated roles must be approved by an administrator. The backend enforces role and ownership checks independently of frontend visibility.
 
-## Frontend-to-backend integration map
-
-| Frontend area | API integration |
-|---|---|
-| Sign in / self-registration | `POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me` |
-| Overview | `GET /api/dashboard` |
-| Task marketplace | `GET /api/tasks`, `POST /api/interests` |
-| My interests / withdraw | `GET /api/interests/mine`, `PATCH /api/interests/:id/withdraw` |
-| Skill profile | `GET /api/skills`, `PATCH /api/employees/:id/skills` |
-| Home Manager queue | `GET /api/interests/manager-queue`, `PATCH /api/interests/:id/home-manager-decision` |
-| Task Manager queue | `GET /api/interests/task-manager-queue`, `PATCH /api/interests/:id/task-manager-decision` |
-| Task management and matching | `GET/POST /api/tasks`, `PATCH /api/tasks/:id`, `GET /api/matching/task/:taskId` |
-| Temporary teams | `GET/POST /api/teams`, `POST /api/teams/:id/members`, `DELETE /api/teams/:id/members/:memberId`, `PATCH /api/teams/:id` |
-| Admin | `GET/POST /api/employees`, `GET /api/auth/role-requests`, `PATCH /api/auth/role-requests/:employeeId` |
-| Audit | `GET /api/audit` |
-
-The selected-candidate list used by the temporary-team member selector is exposed through the added `GET /api/interests/selected` endpoint. It is restricted to `TASK_MANAGER` and `ADMIN` and returns selected candidates only for tasks created by the requester (or all tasks for ADMIN).
-
-## Important behavior / known scope
-
-- The frontend uses the real API and does not use the Bolt sample-data store for its active application flow.
-- Registration creates an `EMPLOYEE` account. Elevated roles remain pending until an administrator approves them.
-- Employee interest requires an assigned active Home Manager; the UI surfaces the backend validation message if that assignment is missing.
-- Task Manager decisions require the Task Manager who created the task, unless the caller is ADMIN.
-- Team membership is only allowed for employees whose interest is `SELECTED`; the backend enforces this and enforces the task team-size limit.
-- Employee directory creation is available to ADMIN and requires a password, matching the supplied backend implementation.
-- Task status updates are performed via the task API. Creating a temporary team does not automatically change task status in the supplied backend.
-
-## Validation performed during packaging
-
-- Converted frontend `.ts` / `.tsx` source files to `.js` / `.jsx`.
-- Updated the Vite entry point and removed TypeScript-only build scripts/dependencies from `client/package.json`.
-- Checked server JavaScript syntax with Node's parser and checked frontend JSX transpilation.
-- A live end-to-end browser test against your Atlas database was not run from this packaging environment. Please run the local smoke tests below before deployment.
-
-## Recommended smoke test
-
-1. Sign in with an existing test account.
-2. Confirm dashboard, task list, skills and My Interests load.
-3. As an employee, submit interest to a task (employee must have an assigned Home Manager).
-4. Sign in as that Home Manager and approve/reject from Home Manager Review.
-5. Sign in as the task creator with `TASK_MANAGER` or as ADMIN and accept/decline from Task Manager Selection.
-6. Create a temporary team, add the selected candidate, and verify the team member appears.
-7. As ADMIN, create an employee, review a role request and inspect the audit trail.
+## Important environment and security notes
+- Never commit `.env` files or real secrets.
+- `VITE_API_URL` is public frontend configuration; never place database credentials or JWT signing secrets in the client environment.
+- Registration in this prototype does not verify corporate identity. Integrate the organization's SSO or email/domain verification before production use.
+- Server JavaScript syntax and the pure skill-matching unit tests have been checked locally. The frontend JSX has been parsed, but a full Vite production build could not be run here because the npm registry was unreachable in this environment. Run `npm run build` after installing client dependencies. A live end-to-end test against your MongoDB/Atlas data and deployment environment is still required.

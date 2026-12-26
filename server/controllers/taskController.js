@@ -1,8 +1,11 @@
 import mongoose from "mongoose";
 import Task from "../models/Task.js";
 import Skill from "../models/Skill.js";
-import Employee from "../models/Employee.js";
 import AuditLog from "../models/AuditLog.js";
+import Interest from "../models/Interest.js";
+import TemporaryTeam from "../models/TemporaryTeam.js";
+import { getEmployeeAvailability } from "../utils/availability.js";
+import { notify } from "../utils/notify.js";
 const populate = (q) =>
   q
     .populate("createdBy", "employeeId name department team roles")
@@ -20,6 +23,8 @@ export const createTask = async (req, res) => {
       status = "OPEN",
       priority = "MEDIUM",
       objective,
+      allocationHoursPerDay = 4,
+      progress = 0,
     } = req.body;
     if (
       !title?.trim() ||
@@ -90,6 +95,8 @@ export const createTask = async (req, res) => {
       teamSize,
       startDate: s,
       deadline: d,
+      allocationHoursPerDay,
+      progress,
       status,
       priority,
     });
@@ -109,161 +116,33 @@ export const createTask = async (req, res) => {
 };
 export const getTasks = async (req, res) => {
   try {
-    const {
-      status,
-      department,
-      search,
-      skill,
-      proficiency,
-      priority,
-      durationMin,
-      durationMax,
-      projectManager,
-    } = req.query;
-
     const filter = {};
-
-    // Basic filters
-    if (status) filter.status = status;
-    if (department) filter.department = department;
-    if (projectManager) {
-      if (!mongoose.isValidObjectId(projectManager)) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid project manager ID.",
-        });
-      }
-
-      filter.createdBy = projectManager;
+    if (req.query.status) filter.status = req.query.status;
+    if (req.query.department) filter.department = new RegExp(`^${String(req.query.department).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+    if (req.query.priority) filter.priority = req.query.priority.toUpperCase();
+    if (req.query.projectManager && mongoose.isValidObjectId(req.query.projectManager)) filter.createdBy = req.query.projectManager;
+    if (req.query.search) {
+      const term = String(req.query.search).trim();
+      filter.$or = ["title", "department", "description", "objective"].map((key) => ({ [key]: { $regex: term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), $options: "i" } }));
     }
-
-    // Search across title, department and description
-    if (search) {
-      const escapedSearch = search.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-      filter.$or = [
-        { title: { $regex: escapedSearch, $options: "i" } },
-        { department: { $regex: escapedSearch, $options: "i" } },
-        { description: { $regex: escapedSearch, $options: "i" } },
-      ];
+    if (req.query.skill && mongoose.isValidObjectId(req.query.skill)) filter["requiredSkills.skill"] = req.query.skill;
+    let data = await populate(Task.find(filter).sort({ createdAt: -1 }));
+    if (req.query.proficiency) {
+      const level = Number(req.query.proficiency);
+      if (Number.isInteger(level) && level >= 1 && level <= 5) data = data.filter((task) => task.requiredSkills.some((item) => item.minimumProficiency <= level));
     }
-
-    // Priority filter
-    if (priority) {
-      const validPriorities = ["LOW", "MEDIUM", "HIGH", "URGENT"];
-
-      if (!validPriorities.includes(priority.toUpperCase())) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid priority filter.",
-        });
-      }
-
-      filter.priority = priority.toUpperCase();
-    }
-
-    // Skill and proficiency filters
-    if (skill || proficiency) {
-      const skillConditions = {};
-
-      if (skill) {
-        if (mongoose.isValidObjectId(skill)) {
-          skillConditions.skill = skill;
-        } else {
-          const matchedSkill = await Skill.findOne({
-            name: { $regex: `^${skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" },
-          });
-
-          if (!matchedSkill) {
-            return res.json({
-              success: true,
-              count: 0,
-              data: [],
-            });
-          }
-
-          skillConditions.skill = matchedSkill._id;
-        }
-      }
-
-      if (proficiency !== undefined) {
-        const level = Number(proficiency);
-
-        if (!Number.isInteger(level) || level < 1 || level > 5) {
-          return res.status(400).json({
-            success: false,
-            message: "Proficiency must be between 1 and 5.",
-          });
-        }
-
-        skillConditions.minimumProficiency = { $lte: level };
-      }
-
-      filter.requiredSkills = { $elemMatch: skillConditions };
-    }
-
-    let data = await populate(
-      Task.find(filter).sort({ createdAt: -1 }),
-    );
-
-    // Duration filters (calculated from startDate and deadline)
-    if (durationMin !== undefined || durationMax !== undefined) {
-      const min = durationMin !== undefined ? Number(durationMin) : 0;
-      const max =
-        durationMax !== undefined ? Number(durationMax) : Infinity;
-
-      if (
-        !Number.isFinite(min) ||
-        min < 0 ||
-        (durationMax !== undefined &&
-          (!Number.isFinite(max) || max < min))
-      ) {
-        return res.status(400).json({
-          success: false,
-          message: "Invalid duration range.",
-        });
-      }
-
-      const DAY_IN_MS = 24 * 60 * 60 * 1000;
-
+    if (req.query.durationMin || req.query.durationMax) {
       data = data.filter((task) => {
         if (!task.startDate || !task.deadline) return false;
-
-        const duration = Math.ceil(
-          (new Date(task.deadline) - new Date(task.startDate)) /
-            DAY_IN_MS,
-        );
-
-        return duration >= min && duration <= max;
+        const days = Math.ceil((new Date(task.deadline) - new Date(task.startDate)) / 86400000) + 1;
+        return (!req.query.durationMin || days >= Number(req.query.durationMin)) && (!req.query.durationMax || days <= Number(req.query.durationMax));
       });
     }
-
-    // Priority sorting: URGENT > HIGH > MEDIUM > LOW
-    const priorityOrder = {
-      URGENT: 4,
-      HIGH: 3,
-      MEDIUM: 2,
-      LOW: 1,
-    };
-
-    data.sort(
-      (a, b) =>
-        priorityOrder[b.priority] - priorityOrder[a.priority] ||
-        new Date(b.createdAt) - new Date(a.createdAt),
-    );
-
-    res.json({
-      success: true,
-      count: data.length,
-      data,
-    });
+    const priorityRank = { URGENT: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
+    if (req.query.sort === "priority") data.sort((a, b) => priorityRank[b.priority] - priorityRank[a.priority] || new Date(a.deadline || 8640000000000000) - new Date(b.deadline || 8640000000000000));
+    res.json({ success: true, count: data.length, data });
   } catch (e) {
-    console.error("Get tasks error:", e);
-
-    res.status(500).json({
-      success: false,
-      message: "Failed to retrieve tasks.",
-    });
+    res.status(500).json({ success: false, message: "Failed to retrieve tasks." });
   }
 };
 export const getTaskById = async (req, res) => {
@@ -304,6 +183,8 @@ export const updateTask = async (req, res) => {
       "deadline",
       "priority",
       "status",
+      "allocationHoursPerDay",
+      "progress",
     ];
     for (const k of allowed)
       if (req.body[k] !== undefined) task[k] = req.body[k];
@@ -314,6 +195,19 @@ export const updateTask = async (req, res) => {
           success: false,
           message: "Deadline cannot precede start date.",
         });
+    if (task.progress < 0 || task.progress > 100 || !Number.isFinite(Number(task.progress))) return res.status(400).json({ success: false, message: "Progress must be between 0 and 100." });
+    if (task.allocationHoursPerDay < 0.5 || task.allocationHoursPerDay > 8) return res.status(400).json({ success: false, message: "Daily allocation must be between 0.5 and 8 hours." });
+    if (task.status === "COMPLETED" || task.progress === 100) { task.status = "COMPLETED"; task.progress = 100; }
+    else if (task.status === "OPEN" && task.progress > 0) task.status = "IN_PROGRESS";
+    const selectedInterests = await Interest.find({ task: task._id, status: "SELECTED" }).select("employee");
+    const closingTask = ["COMPLETED", "CANCELLED"].includes(task.status);
+    if (!closingTask && task.teamSize < selectedInterests.length) return res.status(409).json({ success: false, message: `Team capacity cannot be reduced below the ${selectedInterests.length} already-selected employees.` });
+    if (!closingTask && ["startDate", "deadline", "allocationHoursPerDay"].some((key) => req.body[key] !== undefined)) {
+      for (const assignment of selectedInterests) {
+        const availability = await getEmployeeAvailability(assignment.employee, task);
+        if (availability.conflict) return res.status(409).json({ success: false, message: `This update would overbook an assigned employee. ${availability.assignedHours}h/day are already allocated and the updated task requires ${availability.requestedHours}h/day.`, availability });
+      }
+    }
     if (task.status === "OPEN" && task.requiredSkills.length === 0)
       return res
         .status(400)
@@ -322,6 +216,18 @@ export const updateTask = async (req, res) => {
           message: "Open tasks need at least one skill.",
         });
     await task.save();
+    if (["COMPLETED", "CANCELLED"].includes(task.status)) {
+      await TemporaryTeam.updateMany({ task: task._id, status: "ACTIVE" }, { $set: { status: "CLOSED" } });
+      const assignments = await Interest.find({ task: task._id, status: "SELECTED" });
+      for (const assignment of assignments) {
+        const completed = task.status === "COMPLETED";
+        assignment.status = completed ? "COMPLETED" : "CANCELLED_BY_TASK";
+        assignment.taskManagerStatus = completed ? "COMPLETED" : "CANCELLED";
+        assignment.decisionHistory.push({ stage: "TASK_MANAGER", decision: completed ? "TASK_COMPLETED" : "TASK_CANCELLED", actor: req.employee._id });
+        await assignment.save();
+        await notify({ recipient: assignment.employee, actor: req.employee._id, type: completed ? "TASK_COMPLETED" : "TASK_CANCELLED", title: completed ? "Task completed" : "Task cancelled", message: completed ? `${task.title} has been marked completed.` : `${task.title} has been cancelled. Your task allocation has been released.`, entityType: "Task", entityId: task._id });
+      }
+    }
     await AuditLog.create({
       actor: req.employee._id,
       action: "TASK_UPDATED",

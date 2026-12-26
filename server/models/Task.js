@@ -79,9 +79,14 @@ const taskSchema = new mongoose.Schema(
       type: Date,
     },
 
-    deadline: {
-      type: Date,
+    deadline: { type: Date },
+    allocationHoursPerDay: {
+      type: Number,
+      min: [0.5, "Daily allocation must be at least 0.5 hours"],
+      max: [8, "Daily allocation cannot exceed 8 hours"],
+      default: 4,
     },
+    progress: { type: Number, min: 0, max: 100, default: 0 },
   },
   { timestamps: true }
 );

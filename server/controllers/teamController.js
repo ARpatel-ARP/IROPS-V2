@@ -3,6 +3,7 @@ import TemporaryTeam from "../models/TemporaryTeam.js";
 import Interest from "../models/Interest.js";
 import Task from "../models/Task.js";
 import AuditLog from "../models/AuditLog.js";
+import { notify } from "../utils/notify.js";
 const fill = (q) =>
   q
     .populate("task", "title status createdBy teamSize")
@@ -121,22 +122,12 @@ export const addTeamMember = async (req, res) => {
           success: false,
           message: "Only task-manager-accepted candidates can be added.",
         });
-    if (
-      team.members.some(
-        (m) => m.employee.equals(employeeId) && m.status === "ACTIVE",
-      )
-    )
-      return res
-        .status(409)
-        .json({
-          success: false,
-          message: "Employee is already an active team member.",
-        });
-    const active = team.members.filter((m) => m.status === "ACTIVE").length;
-    if (active >= task.teamSize)
-      return res
-        .status(409)
-        .json({ success: false, message: "Expected team size limit reached." });
+    const taskTeams = await TemporaryTeam.find({ task: task._id });
+    const activeMembers = taskTeams.flatMap((t) => t.members.filter((m) => m.status === "ACTIVE"));
+    if (activeMembers.some((m) => m.employee.equals(employeeId)))
+      return res.status(409).json({ success: false, message: "Employee is already assigned to this task." });
+    if (activeMembers.length >= task.teamSize)
+      return res.status(409).json({ success: false, message: "Task team capacity has been reached." });
     team.members.push({ employee: employeeId, addedBy: req.employee._id });
     await team.save();
     await AuditLog.create({
@@ -169,6 +160,14 @@ export const removeTeamMember = async (req, res) => {
   member.status = "REMOVED";
   member.removedAt = new Date();
   await team.save();
+  const assignment = await Interest.findOne({ task: team.task, employee: member.employee, status: "SELECTED" });
+  if (assignment) {
+    assignment.status = "REMOVED_FROM_TEAM";
+    assignment.taskManagerStatus = "REMOVED";
+    assignment.decisionHistory.push({ stage: "TASK_MANAGER", decision: "REMOVED_FROM_TEAM", actor: req.employee._id });
+    await assignment.save();
+    await notify({ recipient: member.employee, actor: req.employee._id, type: "REMOVED_FROM_TEAM", title: "Task assignment ended", message: `You were removed from the temporary team for ${task.title}. Your allocation for this task has been released.`, entityType: "Interest", entityId: assignment._id });
+  }
   await AuditLog.create({
     actor: req.employee._id,
     action: "TEAM_MEMBER_REMOVED",
@@ -185,8 +184,9 @@ export const updateTemporaryTeam = async (req, res) => {
   const team = await TemporaryTeam.findById(req.params.id);
   if (!team)
     return res.status(404).json({ success: false, message: "Team not found." });
-  if (!(await canManage(team.task, req.employee)))
-    return res.status(403).json({ success: false, message: "Not permitted." });
+  const task = await canManage(team.task, req.employee);
+  if (!task) return res.status(403).json({ success: false, message: "Not permitted." });
+  if (req.body.status === "ACTIVE" && !["OPEN", "IN_PROGRESS"].includes(task.status)) return res.status(409).json({ success: false, message: "A team cannot be reopened for a closed task." });
   for (const k of ["name", "purpose", "startDate", "endDate"])
     if (req.body[k] !== undefined) team[k] = req.body[k];
   if (req.body.status !== undefined) {

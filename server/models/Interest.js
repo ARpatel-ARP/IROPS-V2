@@ -38,7 +38,7 @@ const interestSchema = new mongoose.Schema(
     managerRemarks: { type: String, trim: true, maxlength: 500 },
     taskManagerStatus: {
       type: String,
-      enum: ["PENDING", "SELECTED", "DECLINED"],
+      enum: ["PENDING", "SELECTED", "DECLINED", "REMOVED", "COMPLETED", "CANCELLED"],
       default: "PENDING",
     },
     taskManagerRemarks: { type: String, trim: true, maxlength: 500 },
@@ -50,6 +50,9 @@ const interestSchema = new mongoose.Schema(
         "REJECTED_BY_MANAGER",
         "SELECTED",
         "DECLINED_BY_TASK_MANAGER",
+        "REMOVED_FROM_TEAM",
+        "COMPLETED",
+        "CANCELLED_BY_TASK",
         "WITHDRAWN",
       ],
       default: "PENDING_MANAGER_APPROVAL",

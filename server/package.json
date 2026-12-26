@@ -7,8 +7,9 @@
     "start": "node server.js",
     "dev": "nodemon server.js",
     "set-password": "node scripts/setEmployeePassword.js",
-    "check": "node --check app.js && node --check server.js && node --check controllers/authController.js && node --check models/Employee.js && node --check routes/authRoutes.js && node --check scripts/bootstrapAdmin.js",
-    "bootstrap-admin": "node scripts/bootstrapAdmin.js"
+    "check": "node scripts/checkSyntax.js",
+    "bootstrap-admin": "node scripts/bootstrapAdmin.js",
+    "test": "node --test"
   },
   "keywords": [],
   "author": "",

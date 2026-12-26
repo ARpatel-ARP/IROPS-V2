@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Task from "../models/Task.js";
 import Employee from "../models/Employee.js";
+import { getEmployeeAvailability } from "../utils/availability.js";
 export const matchEmployeesToTask = async (req, res) => {
   try {
     const { taskId } = req.params;
@@ -33,8 +34,7 @@ export const matchEmployeesToTask = async (req, res) => {
       isActive: true,
       _id: { $ne: task.createdBy },
     }).populate("skills.skill", "name category");
-    const results = employees
-      .map((employee) => {
+    const results = (await Promise.all(employees.map(async (employee) => {
         const map = new Map(
           employee.skills
             .filter((s) => s.skill)
@@ -74,9 +74,10 @@ export const matchEmployeesToTask = async (req, res) => {
             ? Math.round((hit / mandatory.length) * 100)
             : 100,
           fullyQualified: mandatory.every((x) => x.matched),
+          availability: await getEmployeeAvailability(employee._id, task),
           breakdown,
         };
-      })
+      })))
       .filter((x) => x.breakdown.some((b) => b.matched))
       .sort(
         (a, b) =>

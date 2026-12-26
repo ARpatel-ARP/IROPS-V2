@@ -3,6 +3,9 @@ import Interest from "../models/Interest.js";
 import Task from "../models/Task.js";
 import Employee from "../models/Employee.js";
 import AuditLog from "../models/AuditLog.js";
+import TemporaryTeam from "../models/TemporaryTeam.js";
+import { getEmployeeAvailability } from "../utils/availability.js";
+import { notify } from "../utils/notify.js";
 const fill = (q) =>
   q
     .populate(
@@ -11,7 +14,7 @@ const fill = (q) =>
     )
     .populate(
       "task",
-      "title department status createdBy requiredSkills teamSize",
+      "title department status createdBy requiredSkills teamSize startDate deadline allocationHoursPerDay progress",
     )
     .populate("teamManager", "name employeeId")
     .populate("decisionHistory.actor", "name employeeId");
@@ -27,7 +30,7 @@ export const createInterest = async (req, res) => {
       return res
         .status(404)
         .json({ success: false, message: "Task not found." });
-    if (task.status !== "OPEN")
+    if (!["OPEN", "IN_PROGRESS"].includes(task.status))
       return res
         .status(400)
         .json({ success: false, message: "Only open tasks accept interest." });
@@ -54,70 +57,27 @@ export const createInterest = async (req, res) => {
           success: false,
           message: "Assigned home manager is unavailable.",
         });
-    let doc = await Interest.findOne({
-  employee: req.employee._id,
-  task: task._id,
-});
-
-if (doc) {
-  if (doc.status !== "WITHDRAWN") {
-    return res.status(409).json({
-      success: false,
-      message: "You already have an application for this task.",
-    });
-  }
-
-  // Reuse the withdrawn record so its history is preserved.
-  doc.teamManager = manager._id;
-  doc.managerStatus = "PENDING";
-  doc.managerRemarks = "";
-  doc.taskManagerStatus = "PENDING";
-  doc.taskManagerRemarks = "";
-  doc.status = "PENDING_MANAGER_APPROVAL";
-  doc.employeeNote = employeeNote;
-
-  doc.decisionHistory.push({
-    stage: "EMPLOYEE",
-    decision: "REAPPLIED",
-    actor: req.employee._id,
-  });
-
-  await doc.save();
-
-  await AuditLog.create({
-    actor: req.employee._id,
-    action: "INTEREST_REAPPLIED",
-    entityType: "Interest",
-    entityId: doc._id,
-  });
-} else {
-  doc = await Interest.create({
-    employee: req.employee._id,
-    task: task._id,
-    teamManager: manager._id,
-    employeeNote,
-  });
-
-  await AuditLog.create({
-    actor: req.employee._id,
-    action: "INTEREST_SUBMITTED",
-    entityType: "Interest",
-    entityId: doc._id,
-  });
-}
-    await AuditLog.create({
-      actor: req.employee._id,
-      action: "INTEREST_SUBMITTED",
-      entityType: "Interest",
-      entityId: doc._id,
-    });
-    res
-      .status(201)
-      .json({
-        success: true,
-        message: "Interest submitted for home-manager review.",
-        data: doc,
-      });
+    let doc = await Interest.findOne({ employee: req.employee._id, task: task._id });
+    const isReapply = !!doc;
+    if (doc && doc.status !== "WITHDRAWN" && doc.status !== "REJECTED_BY_MANAGER" && doc.status !== "DECLINED_BY_TASK_MANAGER" && doc.status !== "REMOVED_FROM_TEAM") {
+      return res.status(409).json({ success: false, message: "You already have an active request for this task." });
+    }
+    if (doc) {
+      doc.teamManager = manager._id;
+      doc.managerStatus = "PENDING";
+      doc.managerRemarks = "";
+      doc.taskManagerStatus = "PENDING";
+      doc.taskManagerRemarks = "";
+      doc.status = "PENDING_MANAGER_APPROVAL";
+      doc.employeeNote = employeeNote;
+      doc.decisionHistory.push({ stage: "EMPLOYEE", decision: "REAPPLIED", actor: req.employee._id });
+      await doc.save();
+    } else {
+      doc = await Interest.create({ employee: req.employee._id, task: task._id, teamManager: manager._id, employeeNote });
+    }
+    await AuditLog.create({ actor: req.employee._id, action: isReapply ? "INTEREST_REAPPLIED" : "INTEREST_SUBMITTED", entityType: "Interest", entityId: doc._id });
+    await notify({ recipient: manager._id, actor: req.employee._id, type: "INTEREST_SUBMITTED", title: "Employee interest received", message: `${req.employee.name} has expressed interest in ${task.title}.`, entityType: "Interest", entityId: doc._id });
+    res.status(isReapply ? 200 : 201).json({ success: true, message: isReapply ? "Interest re-submitted for home-manager review." : "Interest submitted for home-manager review.", data: doc });
   } catch (e) {
     res
       .status(e.code === 11000 ? 409 : 400)
@@ -137,9 +97,13 @@ export const getMyInterests = async (req, res) => {
   res.json({ success: true, count: data.length, data });
 };
 export const getManagerQueue = async (req, res) => {
-  const filter = { teamManager: req.employee._id, managerStatus: "PENDING" };
+  const filter = req.employee.roles.includes("ADMIN") ? { managerStatus: "PENDING", status: "PENDING_MANAGER_APPROVAL" } : { teamManager: req.employee._id, managerStatus: "PENDING", status: "PENDING_MANAGER_APPROVAL" };
   const data = await fill(Interest.find(filter).sort({ createdAt: 1 }));
-  res.json({ success: true, count: data.length, data });
+  const enriched = await Promise.all(data.map(async (item) => {
+    const availability = await getEmployeeAvailability(item.employee._id, item.task);
+    return { ...item.toObject(), availability };
+  }));
+  res.json({ success: true, count: enriched.length, data: enriched });
 };
 export const reviewByHomeManager = async (req, res) => {
   try {
@@ -172,12 +136,9 @@ export const reviewByHomeManager = async (req, res) => {
             "Only the employee's assigned home manager can review this request.",
         });
     if (doc.status !== "PENDING_MANAGER_APPROVAL")
-      return res
-        .status(409)
-        .json({
-          success: false,
-          message: "This request is no longer awaiting home-manager review.",
-        });
+      return res.status(409).json({ success: false, message: "This request is no longer awaiting home-manager review." });
+    const requestedTask = await Task.findById(doc.task).select("status");
+    if (!requestedTask || !["OPEN", "IN_PROGRESS"].includes(requestedTask.status)) return res.status(409).json({ success: false, message: "This task is closed and no longer accepts approvals." });
     doc.managerStatus = decision === "APPROVE" ? "APPROVED" : "REJECTED";
     doc.managerRemarks = reason.trim();
     doc.status =
@@ -191,13 +152,9 @@ export const reviewByHomeManager = async (req, res) => {
       reason,
     });
     await doc.save();
-    await AuditLog.create({
-      actor: req.employee._id,
-      action: `HOME_MANAGER_${decision}`,
-      entityType: "Interest",
-      entityId: doc._id,
-      reason,
-    });
+    await AuditLog.create({ actor: req.employee._id, action: `HOME_MANAGER_${decision}`, entityType: "Interest", entityId: doc._id, reason });
+    const task = await Task.findById(doc.task).select("title createdBy");
+    await notify({ recipient: decision === "APPROVE" ? task?.createdBy : doc.employee, actor: req.employee._id, type: `HOME_MANAGER_${decision}`, title: decision === "APPROVE" ? "Candidate approved" : "Interest request declined", message: decision === "APPROVE" ? `A home manager approved an employee for ${task?.title || "your task"}.` : `Your interest request was declined. ${reason}`, entityType: "Interest", entityId: doc._id });
     res.json({ success: true, data: await fill(Interest.findById(doc._id)) });
   } catch (e) {
     res.status(400).json({ success: false, message: e.message });
@@ -208,12 +165,10 @@ export const getTaskManagerQueue = async (req, res) => {
     req.employee.roles.includes("ADMIN") ? {} : { createdBy: req.employee._id },
   ).select("_id");
   const data = await fill(
-    Interest.find({
-      task: { $in: tasks.map((t) => t._id) },
-      status: "PENDING_TASK_MANAGER_DECISION",
-    }).sort({ createdAt: 1 }),
+    Interest.find({ task: { $in: tasks.map((t) => t._id) }, status: "PENDING_TASK_MANAGER_DECISION" }).sort({ createdAt: 1 }),
   );
-  res.json({ success: true, count: data.length, data });
+  const enriched = await Promise.all(data.map(async (item) => ({ ...item.toObject(), availability: await getEmployeeAvailability(item.employee._id, item.task) })));
+  res.json({ success: true, count: enriched.length, data: enriched });
 };
 export const decideByTaskManager = async (req, res) => {
   try {
@@ -259,10 +214,15 @@ export const decideByTaskManager = async (req, res) => {
       return res
         .status(409)
         .json({ success: false, message: "Task is closed to decisions." });
+    if (decision === "ACCEPT") {
+      const selectedCount = await Interest.countDocuments({ task: doc.task._id, status: "SELECTED", _id: { $ne: doc._id } });
+      if (selectedCount >= doc.task.teamSize) return res.status(409).json({ success: false, message: "The task has reached its team capacity." });
+      const availability = await getEmployeeAvailability(doc.employee, doc.task);
+      if (availability.conflict) return res.status(409).json({ success: false, message: `Scheduling conflict: this employee has ${availability.assignedHours}h/day already allocated during these dates. Only ${availability.remainingHours}h/day remain; this task requires ${availability.requestedHours}h/day.`, availability });
+    }
     doc.taskManagerStatus = decision === "ACCEPT" ? "SELECTED" : "DECLINED";
     doc.taskManagerRemarks = reason.trim();
-    doc.status =
-      decision === "ACCEPT" ? "SELECTED" : "DECLINED_BY_TASK_MANAGER";
+    doc.status = decision === "ACCEPT" ? "SELECTED" : "DECLINED_BY_TASK_MANAGER";
     doc.decisionHistory.push({
       stage: "TASK_MANAGER",
       decision,
@@ -270,13 +230,26 @@ export const decideByTaskManager = async (req, res) => {
       reason,
     });
     await doc.save();
-    await AuditLog.create({
-      actor: req.employee._id,
-      action: `TASK_MANAGER_${decision}`,
-      entityType: "Interest",
-      entityId: doc._id,
-      reason,
-    });
+    if (decision === "ACCEPT") {
+      const autoTeamName = `${String(doc.task.title || "Task").slice(0, 110)} Team`;
+      let team = await TemporaryTeam.findOne({ task: doc.task._id, name: autoTeamName });
+      if (!team) {
+        try {
+          team = await TemporaryTeam.create({ task: doc.task._id, name: autoTeamName, purpose: "Automatically maintained from approved task assignments.", startDate: doc.task.startDate, endDate: doc.task.deadline, createdBy: doc.task.createdBy });
+        } catch (createError) {
+          if (createError.code !== 11000) throw createError;
+          team = await TemporaryTeam.findOne({ task: doc.task._id, name: autoTeamName });
+          if (!team) throw createError;
+        }
+      }
+      if (team.status !== "ACTIVE") team.status = "ACTIVE";
+      if (!team.members.some((m) => m.employee.equals(doc.employee) && m.status === "ACTIVE")) team.members.push({ employee: doc.employee, addedBy: req.employee._id });
+      await team.save();
+      if (doc.task.status === "OPEN") { doc.task.status = "IN_PROGRESS"; await doc.task.save(); }
+      await AuditLog.create({ actor: req.employee._id, action: "TASK_ASSIGNMENT_SYNCED_TO_TEAM", entityType: "TemporaryTeam", entityId: team._id, details: { taskId: doc.task._id, employeeId: doc.employee } });
+    }
+    await AuditLog.create({ actor: req.employee._id, action: `TASK_MANAGER_${decision}`, entityType: "Interest", entityId: doc._id, reason });
+    await notify({ recipient: doc.employee, actor: req.employee._id, type: `TASK_MANAGER_${decision}`, title: decision === "ACCEPT" ? "You were selected for a task" : "Task application update", message: decision === "ACCEPT" ? `You have been selected for ${doc.task.title} and added to its temporary team.` : `Your application for ${doc.task.title} was declined. ${reason}`, entityType: "Interest", entityId: doc._id });
     res.json({ success: true, data: await fill(Interest.findById(doc._id)) });
   } catch (e) {
     res.status(400).json({ success: false, message: e.message });
@@ -306,6 +279,13 @@ export const withdrawInterest = async (req, res) => {
       .status(409)
       .json({ success: false, message: "This request cannot be withdrawn." });
   doc.status = "WITHDRAWN";
+  if (doc.taskManagerStatus === "SELECTED") {
+    const teams = await TemporaryTeam.find({ task: doc.task });
+    for (const team of teams) {
+      const membership = team.members.find((m) => m.employee.equals(doc.employee) && m.status === "ACTIVE");
+      if (membership) { membership.status = "REMOVED"; membership.removedAt = new Date(); await team.save(); }
+    }
+  }
   doc.decisionHistory.push({
     stage: "EMPLOYEE",
     decision: "WITHDRAWN",

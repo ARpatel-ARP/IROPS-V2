@@ -79,5 +79,19 @@ All routes are prefixed with `/api`. Unless stated, routes require a valid beare
 ## Proficiency scale
 1 Basic awareness · 2 Beginner · 3 Working proficiency · 4 Advanced · 5 Expert.
 
-## Notes / known integration boundary
-The repository's client is currently a Vite scaffold and has no API integration screens yet. The backend endpoints are implemented independently; the client will need to call these routes and send the bearer token. Notifications are not yet persisted/delivered as a separate module; workflow decisions are visible through request status/history and dashboard/audit endpoints. This is a development proof of concept, not a production security certification.
+## Additional V2 endpoints and behavior
+| Method | Endpoint | Access | Purpose |
+|---|---|---|---|
+| POST | `/skill-requests` | Authenticated | Request a skill missing from the catalogue; normalized/fuzzy matching flags likely duplicates |
+| GET | `/skill-requests/mine` | Authenticated | View the current employee's skill request history |
+| GET | `/skill-requests` | Admin | Review pending and historical skill requests |
+| PATCH | `/skill-requests/:id/approve` | Admin | Create a new catalogue skill or link the request to an existing skill |
+| PATCH | `/skill-requests/:id/reject` | Admin | Reject with a reason |
+| GET | `/employees/availability/me` | Authenticated | Current 8-hour-day availability summary |
+| GET | `/notifications` | Authenticated | List the current employee's notifications |
+| PATCH | `/notifications/:id/read` | Owner | Mark one notification as read |
+| PATCH | `/notifications/read-all` | Owner | Mark all notifications as read |
+
+Task records include `allocationHoursPerDay` (default 4, maximum 8) and `progress` (0–100). Task Manager acceptance checks overlapping selected assignments and task team capacity, then synchronizes the selected employee into the task's temporary team. Removing a team member releases their selected assignment. Progress 100 marks the task completed; completing or cancelling a task closes its teams and updates selected assignments.
+
+The React/Vite client in `client/` is integrated with these APIs. Run `npm run check` in `server/` for JavaScript syntax validation and `npm run build` in `client/` for the production frontend build. Live end-to-end testing against your own MongoDB and deployment environment is still required; this package is not a production security certification.

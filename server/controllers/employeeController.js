@@ -3,6 +3,7 @@ import Employee from "../models/Employee.js";
 import Skill from "../models/Skill.js";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
+import { getEmployeeAvailability } from "../utils/availability.js";
 
 export const createEmployee = async (req, res) => {
   try {
@@ -268,5 +269,15 @@ export const updateEmployee = async (req, res) => {
     res.json({ success: true, data: doc });
   } catch (e) {
     res.status(400).json({ success: false, message: e.message });
+  }
+};
+
+export const getMyAvailability = async (req, res) => {
+  try {
+    const today = new Date();
+    const availability = await getEmployeeAvailability(req.employee._id, { startDate: today, deadline: today, allocationHoursPerDay: 0 });
+    res.json({ success: true, data: { ...availability, conflict: false } });
+  } catch (e) {
+    res.status(500).json({ success: false, message: "Could not calculate employee availability." });
   }
 };
