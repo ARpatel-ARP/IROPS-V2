@@ -8,6 +8,7 @@ import taskRoutes from "./routes/taskRoutes.js";
 import authRoutes from "./routes/authRoutes.js";
 import interestRoutes from "./routes/interestRoutes.js";
 import teamRoutes from "./routes/teamRoutes.js";
+import organizationalTeamRoutes from "./routes/organizationalTeamRoutes.js";
 import auditRoutes from "./routes/auditRoutes.js";
 import dashboardRoutes from "./routes/dashboardRoutes.js";
 import skillRequestRoutes from "./routes/skillRequestRoutes.js";
@@ -47,6 +48,7 @@ app.use("/api/tasks", taskRoutes);
 app.use("/api/matching", matchingRoutes);
 app.use("/api/interests", interestRoutes);
 app.use("/api/teams", teamRoutes);
+app.use("/api/organizational-teams", organizationalTeamRoutes);
 app.use("/api/audit", auditRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use((req, res) =>

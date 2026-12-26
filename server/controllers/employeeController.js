@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import Employee from "../models/Employee.js";
 import Skill from "../models/Skill.js";
+import OrganizationalTeam from "../models/OrganizationalTeam.js";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
 import { getEmployeeAvailability } from "../utils/availability.js";
@@ -54,6 +55,14 @@ export const createEmployee = async (req, res) => {
       });
     }
 
+    const organizationalTeam = await OrganizationalTeam.findOne({ name: team.trim(), isActive: true });
+    if (!organizationalTeam) return res.status(400).json({ success: false, message: "Select a valid active organisational team from the catalogue." });
+
+    if (roles.includes("TEAM_MANAGER")) {
+      const existingManager = await Employee.findOne({ team: team.trim(), roles: "TEAM_MANAGER", isActive: true });
+      if (existingManager) return res.status(409).json({ success: false, message: `A Home Manager is already assigned to ${team}: ${existingManager.name} (${existingManager.employeeId}).` });
+    }
+
     // Validate assigned manager
     if (teamManager && !mongoose.isValidObjectId(teamManager)) {
       return res.status(400).json({
@@ -66,6 +75,7 @@ export const createEmployee = async (req, res) => {
       const manager = await Employee.findOne({
         _id: teamManager,
         roles: "TEAM_MANAGER",
+        team: team.trim(),
         isActive: true,
       });
 
@@ -247,6 +257,21 @@ export const updateEmployee = async (req, res) => {
     const update = {};
     for (const k of allowed)
       if (req.body[k] !== undefined) update[k] = req.body[k];
+    if (update.team !== undefined) {
+      if (typeof update.team !== "string" || !update.team.trim() ||
+          !(await OrganizationalTeam.exists({ name: update.team.trim(), isActive: true }))) {
+        return res.status(400).json({ success: false, message: "Select a valid active organisational team." });
+      }
+      update.team = update.team.trim();
+    }
+    if (update.roles && update.roles.includes("TEAM_MANAGER")) {
+      const target = await Employee.findById(req.params.id).select("team");
+      const targetTeam = update.team || target?.team;
+      const existingManager = await Employee.findOne({
+        _id: { $ne: req.params.id }, team: targetTeam, roles: "TEAM_MANAGER", isActive: true
+      });
+      if (existingManager) return res.status(409).json({ success: false, message: `A Home Manager is already assigned to ${targetTeam}: ${existingManager.name} (${existingManager.employeeId}).` });
+    }
     if (
       update.roles &&
       (!Array.isArray(update.roles) ||

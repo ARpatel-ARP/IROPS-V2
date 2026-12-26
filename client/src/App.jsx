@@ -39,7 +39,7 @@ export default function App() {
   const [token, setToken] = useState(localStorage.getItem('irops-token'));
   const [user, setUser] = useState(null);
   const [view, setView] = useState('overview');
-  const [data, setData] = useState({ dashboard: {}, employees: [], tasks: [], skills: [], interests: [], managerQueue: [], taskQueue: [], selectedCandidates: [], teams: [], roleRequests: [], skillRequests: [], mySkillRequests: [], notifications: [], audit: [], availability: null });
+  const [data, setData] = useState({ dashboard: {}, employees: [], tasks: [], skills: [], interests: [], managerQueue: [], taskQueue: [], selectedCandidates: [], teams: [], roleRequests: [], skillRequests: [], mySkillRequests: [], notifications: [], audit: [], availability: null, organizationalTeams: [] });
   const [loading, setLoading] = useState(false);
   const [booting, setBooting] = useState(!!localStorage.getItem('irops-token'));
   const [error, setError] = useState('');
@@ -62,11 +62,11 @@ export default function App() {
       // GET /employees returns populated skill references; use that record for the signed-in profile.
       const u = employeeList.find((employee) => employee._id === me.employee?._id) || me.employee;
       setUser(u);
-      const next = { dashboard: dash.data || {}, employees: employeeList, tasks: tasks.data || [], skills: skills.data || [], interests: interests.data || [], managerQueue: [], taskQueue: [], selectedCandidates: [], teams: [], roleRequests: [], skillRequests: [], mySkillRequests: [], notifications: [], audit: [], availability: null };
+      const next = { dashboard: dash.data || {}, employees: employeeList, tasks: tasks.data || [], skills: skills.data || [], interests: interests.data || [], managerQueue: [], taskQueue: [], selectedCandidates: [], teams: [], roleRequests: [], skillRequests: [], mySkillRequests: [], notifications: [], audit: [], availability: null, organizationalTeams: [] };
       const jobs = [];
       if (u.roles.includes('TEAM_MANAGER') || u.roles.includes('ADMIN')) jobs.push(get('/interests/manager-queue').then((r) => { next.managerQueue = r.data || []; }).catch(() => {}));
       if (u.roles.includes('TASK_MANAGER') || u.roles.includes('ADMIN')) jobs.push(get('/interests/task-manager-queue').then((r) => { next.taskQueue = r.data || []; }).catch(() => {}), get('/teams').then((r) => { next.teams = r.data || []; }).catch(() => {}), get('/interests/selected').then((r) => { next.selectedCandidates = r.data || []; }).catch(() => {}));
-      if (u.roles.includes('ADMIN')) jobs.push(get('/auth/role-requests').then((r) => { next.roleRequests = r.data || []; }).catch(() => {}), get('/skill-requests').then((r) => { next.skillRequests = r.data || []; }).catch(() => {}), get('/audit?limit=100').then((r) => { next.audit = r.data || []; }).catch(() => {}));
+      if (u.roles.includes('ADMIN')) jobs.push(get('/organizational-teams').then((r) => { next.organizationalTeams = r.data || []; }).catch(() => {}), get('/auth/role-requests').then((r) => { next.roleRequests = r.data || []; }).catch(() => {}), get('/skill-requests').then((r) => { next.skillRequests = r.data || []; }).catch(() => {}), get('/audit?limit=100').then((r) => { next.audit = r.data || []; }).catch(() => {}));
       jobs.push(get('/employees/availability/me').then((r) => { next.availability = r.data || null; }).catch(() => {}), get('/notifications').then((r) => { next.notifications = r.data || []; next.unreadNotifications = r.unreadCount || 0; }).catch(() => {}), get('/skill-requests/mine').then((r) => { next.mySkillRequests = r.data || []; }).catch(() => {}));
       await Promise.all(jobs); setData(next);
     } catch (e) { if (/token|unauthorized|expired/i.test(e.message)) logout(); else setError(e.message); }
@@ -74,7 +74,7 @@ export default function App() {
   }, [token]);
   useEffect(() => { if (token) load(); }, [token, load]);
   const login = async (email, password) => { const r = await post('/auth/login', { email, password }); localStorage.setItem('irops-token', r.token); setToken(r.token); setUser(r.employee); setView('overview'); };
-  function logout() { localStorage.removeItem('irops-token'); setToken(null); setUser(null); setData({ dashboard: {}, employees: [], tasks: [], skills: [], interests: [], managerQueue: [], taskQueue: [], selectedCandidates: [], teams: [], roleRequests: [], skillRequests: [], mySkillRequests: [], notifications: [], audit: [], availability: null }); }
+  function logout() { localStorage.removeItem('irops-token'); setToken(null); setUser(null); setData({ dashboard: {}, employees: [], tasks: [], skills: [], interests: [], managerQueue: [], taskQueue: [], selectedCandidates: [], teams: [], roleRequests: [], skillRequests: [], mySkillRequests: [], notifications: [], audit: [], availability: null, organizationalTeams: [] }); }
   const act = async (fn, message) => { try { await fn(); await load(); notify(message || 'Changes saved successfully.'); return true; } catch (e) { setError(e.message); return false; } };
   if (!token) return <Auth onLogin={login}/>;
   if (!user) return <div className="auth-shell"><div className="auth-card"><div className="brand-mark">I</div><h1>Connecting to IROPS</h1><p className="muted">{booting ? 'Restoring your secure session…' : 'Loading your workspace…'}</p></div></div>;
@@ -105,7 +105,7 @@ export default function App() {
       {view === 'task-queue' && <DecisionQueue title="Task Manager Selection" items={data.taskQueue} stage="task" onDecision={(id,decision,reason) => act(() => patch(`/interests/${id}/task-manager-decision`,{decision,reason}),'Task-manager decision recorded.')}/>}
       {view === 'task-admin' && <TaskManagementPanel user={user} tasks={data.tasks} skills={data.skills} isAdmin={isAdmin} onCreate={(body) => act(() => post('/tasks',body),'Task created.')} onUpdate={(id,body) => act(() => patch(`/tasks/${id}`,body),'Task updated.')}/>}
       {view === 'teams' && <TeamsPanel teams={data.teams} tasks={data.tasks} employees={data.employees} selectedCandidates={data.selectedCandidates} onCreate={(body) => act(() => post('/teams',body),'Temporary team created.')} onAdd={(id,employeeId) => act(() => post(`/teams/${id}/members`,{employeeId}),'Member added to temporary team.')} onRemove={(id,memberId) => act(() => del(`/teams/${id}/members/${memberId}`),'Member removed.')} onUpdate={(id,body) => act(() => patch(`/teams/${id}`,body),'Team updated.')}/>}
-      {view === 'admin' && <AdminPanel employees={data.employees} skills={data.skills} roleRequests={data.roleRequests} skillRequests={data.skillRequests} onSkillRequestApprove={(id,body)=>act(()=>patch(`/skill-requests/${id}/approve`,body),'Skill request approved.')} onSkillRequestReject={(id,body)=>act(()=>patch(`/skill-requests/${id}/reject`,body),'Skill request rejected.')} onCreate={(body) => act(() => post('/employees',body),'Employee account created.')} onRole={(id,body) => act(() => patch(`/auth/role-requests/${id}`,body),'Role request reviewed.')} onEmployeeUpdate={(id,body)=>act(()=>patch(`/employees/${id}`,body),'Employee updated.')} onSkillCreate={(body)=>act(()=>post('/skills',body),'Skill created.')} onSkillDelete={(id)=>act(()=>del(`/skills/${id}`),'Skill deleted.')}/>}
+      {view === 'admin' && <AdminPanel employees={data.employees} skills={data.skills} roleRequests={data.roleRequests} skillRequests={data.skillRequests} onSkillRequestApprove={(id,body)=>act(()=>patch(`/skill-requests/${id}/approve`,body),'Skill request approved.')} onSkillRequestReject={(id,body)=>act(()=>patch(`/skill-requests/${id}/reject`,body),'Skill request rejected.')} onCreate={(body) => act(() => post('/employees',body),'Employee account created.')} onRole={(id,body) => act(() => patch(`/auth/role-requests/${id}`,body),'Role request reviewed.')} onEmployeeUpdate={(id,body)=>act(()=>patch(`/employees/${id}`,body),'Employee updated.')} onSkillCreate={(body)=>act(()=>post('/skills',body),'Skill created.')} onSkillDelete={(id)=>act(()=>del(`/skills/${id}`),'Skill deleted.')} organizationalTeams={data.organizationalTeams||[]} onOrgTeamCreate={(body)=>act(()=>post('/organizational-teams',body),'Organisational team created.')}/>}
       {view === 'audit' && <AuditPanel logs={data.audit}/>}
     </div></main>{toast && <div className="toast"><Check size={16}/>{toast}</div>}</div>;
 }
@@ -218,7 +218,75 @@ function TaskManagementPanel({user,tasks,skills,isAdmin,onCreate,onUpdate}) {
 }
 function ProgressEditor({value,onSave}) { const [draft,setDraft]=useState(String(value)); useEffect(()=>setDraft(String(value)),[value]); return <div className="progress-editor"><div className="progress-track"><i style={{width:`${Math.max(0,Math.min(100,Number(draft)||0))}%`}}/></div><input aria-label="Task progress percentage" type="number" min="0" max="100" value={draft} onChange={e=>setDraft(e.target.value)} onBlur={()=>{const v=Math.max(0,Math.min(100,Number(draft)||0));if(v!==value)onSave(v);}}/><span>%</span></div>; }
 function TeamsPanel({teams,tasks,employees,selectedCandidates,onCreate,onAdd,onRemove,onUpdate}) { const [form,setForm]=useState({taskId:'',name:'',purpose:'',startDate:'',endDate:''}); const [members,setMembers]=useState({}); const [error,setError]=useState(''); const create=async(e)=>{e.preventDefault();setError('');try{const ok=await onCreate(form);if(!ok)return;setForm({taskId:'',name:'',purpose:'',startDate:'',endDate:''});}catch(err){setError(err.message);}};return <><SectionHead title="Temporary teams" subtitle="Form project-specific teams from candidates accepted by the Task Manager."/><form className="panel form-panel" onSubmit={create}><h3>Create a temporary team</h3>{error&&<div className="alert error">{error}</div>}<SelectField label="Task" value={form.taskId} onChange={v=>setForm(p=>({...p,taskId:v}))} options={tasks.filter(t=>['OPEN','IN_PROGRESS'].includes(t.status)).map(t=>({value:t._id,label:t.title}))} required/><div className="grid2"><Field label="Team name" value={form.name} onChange={e=>setForm(p=>({...p,name:e.target.value}))} required/><Field label="Purpose" value={form.purpose} onChange={e=>setForm(p=>({...p,purpose:e.target.value}))}/></div><div className="grid2"><Field label="Start date" type="date" value={form.startDate} onChange={e=>setForm(p=>({...p,startDate:e.target.value}))}/><Field label="End date" type="date" value={form.endDate} onChange={e=>setForm(p=>({...p,endDate:e.target.value}))}/></div><button className="btn primary">Create team</button></form><div className="team-grid">{teams.map(team=><div className="panel team-card" key={team._id}><div className="section-head"><div><h3>{team.name}</h3><p>{team.task?.title} · {team.status}</p></div><button className="btn secondary small" onClick={()=>onUpdate(team._id,{status:team.status==='ACTIVE'?'CLOSED':'ACTIVE'})}>{team.status==='ACTIVE'?'Close team':'Reopen'}</button></div><p className="muted">{team.purpose}</p><div className="team-capacity"><span>{team.members?.filter(m=>m.status==='ACTIVE').length||0} / {team.task?.teamSize||0} members assigned</span><div className="progress-track"><i style={{width:`${Math.min(100,((team.members?.filter(m=>m.status==='ACTIVE').length||0)/Math.max(1,team.task?.teamSize||1))*100)}%`}}/></div></div><div className="member-list">{team.members?.filter(m=>m.status==='ACTIVE').map(m=><div key={m._id}><span>{m.employee?.name} <small>{m.employee?.employeeId}</small></span><button className="text-btn danger-text" onClick={()=>onRemove(team._id,m._id)}>Remove</button></div>)}</div><div className="add-member"><select value={members[team._id]||''} onChange={e=>setMembers(p=>({...p,[team._id]:e.target.value}))}><option value="">Select selected employee</option>{selectedCandidates.filter(i=>idOf(i.task)===team.task?._id&&!team.members?.some(m=>m.status==='ACTIVE'&&idOf(m.employee)===i.employee?._id)).map(i=><option key={i.employee?._id} value={i.employee?._id}>{i.employee?.name} · {i.employee?.employeeId}</option>)}</select><button className="btn primary small" disabled={!members[team._id]} onClick={()=>onAdd(team._id,members[team._id])}>Add member</button></div></div>)}{!teams.length&&<Empty text="No temporary teams created yet."/>}</div></>; }
-function AdminPanel({employees,skills,roleRequests,skillRequests=[],onSkillRequestApprove,onSkillRequestReject,onCreate,onRole,onEmployeeUpdate,onSkillCreate,onSkillDelete}) { const [form,setForm]=useState({employeeId:'',name:'',email:'',password:'',department:'',team:'',jobTitle:'',roles:['EMPLOYEE'],teamManager:''}); const [error,setError]=useState(''); const create=async(e)=>{e.preventDefault();setError('');try{const ok=await onCreate({...form,teamManager:form.teamManager||undefined});if(!ok)return;setForm({employeeId:'',name:'',email:'',password:'',department:'',team:'',jobTitle:'',roles:['EMPLOYEE'],teamManager:''});}catch(err){setError(err.message);}};return <><SectionHead title="Administration" subtitle="Create employee accounts and review elevated-role requests."/><form className="panel form-panel" onSubmit={create}><h3>Create employee account</h3>{error&&<div className="alert error">{error}</div>}<div className="grid3">{['employeeId','name','email','password','department','team','jobTitle'].map(k=><Field key={k} label={k.replace(/([A-Z])/g,' $1').replace(/^./,s=>s.toUpperCase())} type={k==='password'?'password':k==='email'?'email':'text'} minLength={k==='password'?8:undefined} value={form[k]} onChange={e=>setForm(p=>({...p,[k]:e.target.value}))} required/>)}</div><SelectField label="Assigned Home Manager (optional)" value={form.teamManager} onChange={v=>setForm(p=>({...p,teamManager:v}))} options={employees.filter(e=>e.roles?.includes('TEAM_MANAGER')).map(e=>({value:e._id,label:`${e.name} (${e.employeeId})`}))}/><button className="btn primary">Create account</button></form><div className="panel"><SectionHead title="Pending role requests" subtitle="Approve or reject employee requests for elevated access."/>{roleRequests.map(e=><div className="role-request" key={e._id}><div><b>{e.name}</b><span>{e.employeeId} · {e.email}</span><small>Requested: {e.pendingRoleRequests?.join(', ')}</small></div><div><button className="btn success small" onClick={()=>onRole(e._id,{decision:'APPROVE'})}>Approve</button><button className="btn danger small" onClick={()=>onRole(e._id,{decision:'REJECT'})}>Reject</button></div></div>)}{!roleRequests.length&&<Empty text="No pending role requests."/>}</div><div className="panel"><SectionHead title="New skill requests" subtitle="Review employee-submitted skills. Similar catalogue matches are shown so you can link duplicates instead of creating aliases manually."/>{skillRequests.filter(r=>r.status==='PENDING').map(r=><SkillRequestReview key={r._id} request={r} onApprove={onSkillRequestApprove} onReject={onSkillRequestReject}/>)}{!skillRequests.some(r=>r.status==='PENDING')&&<Empty text="No pending skill requests."/>}</div><div className="panel table-wrap"><SectionHead title="Employee directory" subtitle={`${employees.length} registered employees`}/><table><thead><tr><th>Employee</th><th>Department / Team</th><th>Job title</th><th>Roles</th><th>Status</th><th>Access</th></tr></thead><tbody>{employees.map(e=><tr key={e._id}><td><b>{e.name}</b><small>{e.employeeId} · {e.email}</small></td><td>{e.department} / {e.team}</td><td>{e.jobTitle}</td><td>{e.roles?.join(', ')}</td><td>{e.isActive?'Active':'Inactive'}</td><td><button className={`btn small ${e.isActive?'danger':'success'}`} onClick={()=>onEmployeeUpdate(e._id,{isActive:!e.isActive})}>{e.isActive?'Deactivate':'Activate'}</button></td></tr>)}</tbody></table></div><div className="panel"><SectionHead title="Skill catalogue" subtitle="Maintain skills available for employee profiles and task requirements."/><SkillCatalog skills={skills} onCreate={onSkillCreate} onDelete={onSkillDelete}/></div></>; }
+function AdminPanel({employees,skills,roleRequests,skillRequests=[],organizationalTeams=[],onOrgTeamCreate,onSkillRequestApprove,onSkillRequestReject,onCreate,onRole,onEmployeeUpdate,onSkillCreate,onSkillDelete}) {
+  const [form,setForm]=useState({employeeId:'',name:'',email:'',password:'',department:'',team:'',jobTitle:'',roles:['EMPLOYEE'],teamManager:''});
+  const [teamName,setTeamName]=useState('');
+  const [error,setError]=useState('');
+  const [teamError,setTeamError]=useState('');
+  const activeTeams=organizationalTeams.filter(t=>t.isActive!==false);
+  const assignedManager=employees.find(e=>e.team===form.team&&e.roles?.includes('TEAM_MANAGER')&&e.isActive);
+  const managers=employees.filter(e=>e.team===form.team&&e.roles?.includes('TEAM_MANAGER')&&e.isActive);
+  const toggleRole=(role)=>setForm(p=>({...p,roles:p.roles.includes(role)?p.roles.filter(x=>x!==role):[...p.roles,role]}));
+  const create=async(e)=>{
+    e.preventDefault();setError('');
+    if(!form.team){setError('Select an existing organisational team.');return;}
+    if(!form.roles.length){setError('Select at least one role for this employee.');return;}
+    if(form.roles.includes('TEAM_MANAGER')&&assignedManager){setError(`A Home Manager is already assigned to ${form.team}: ${assignedManager.name} (${assignedManager.employeeId}). Remove or reassign the existing manager first.`);return;}
+    if(form.teamManager&& !managers.some(m=>m._id===form.teamManager)){setError('The selected Home Manager must belong to the selected team.');return;}
+    try{const ok=await onCreate({...form,teamManager:form.teamManager||undefined});if(!ok)return;setForm({employeeId:'',name:'',email:'',password:'',department:'',team:'',jobTitle:'',roles:['EMPLOYEE'],teamManager:''});}
+    catch(err){setError(err.message);}
+  };
+  const addTeam=async(e)=>{e.preventDefault();setTeamError('');try{const ok=await onOrgTeamCreate({name:teamName.trim()});if(ok)setTeamName('');}catch(err){setTeamError(err.message);}};
+  return <><SectionHead title="Administration" subtitle="Manage organisational teams, create employee accounts and review access requests."/>
+    <div className="panel form-panel"><h3>Organisational teams</h3><p className="muted">These are permanent employee teams. They are separate from task-specific Temporary Teams.</p><form className="grid2" onSubmit={addTeam}><Field label="New team name" value={teamName} onChange={e=>setTeamName(e.target.value)} required/><div><button className="btn primary">Add team</button></div></form>{teamError&&<div className="alert error">{teamError}</div>}<div className="skill-select-grid">{activeTeams.map(t=><span className="skill-chip-admin" key={t._id}>{t.name}</span>)}{!activeTeams.length&&<Empty text="No organisational teams yet. Add your first team above."/>}</div></div>
+    <form className="panel form-panel" onSubmit={create}><h3>Create employee account</h3>{error&&<div className="alert error">{error}</div>}<div className="grid3">{['employeeId','name','email','password','department','jobTitle'].map(k=><Field key={k} label={k.replace(/([A-Z])/g,' $1').replace(/^./,s=>s.toUpperCase())} type={k==='password'?'password':k==='email'?'email':'text'} minLength={k==='password'?8:undefined} value={form[k]} onChange={e=>setForm(p=>({...p,[k]:e.target.value}))} required/>)}</div>
+   <div className="grid2">
+  <SelectField
+    label="Organisational team"
+    value={form.team}
+    onChange={(v) => setForm(p => ({ ...p, team: v, teamManager: '' }))}
+    options={activeTeams.map(t => ({ value: t.name, label: t.name }))}
+    required
+  />
+
+  <SelectField
+    label="Assigned Home Manager (optional)"
+    value={form.teamManager}
+    onChange={(v) => setForm(p => ({ ...p, teamManager: v }))}
+    options={managers.map(e => ({
+      value: e._id,
+      label: `${e.name} (${e.employeeId})`
+    }))}
+  />
+</div>
+
+{form.team && assignedManager && (
+  <div className="notice">
+    Existing Home Manager for {form.team}: {assignedManager.name} ({assignedManager.employeeId}).
+    A second Home Manager cannot be assigned to this team.
+  </div>
+)}
+
+<div className="required-skills-block">
+  <label>Assign roles manually</label>
+  <div className="check-row">
+    {['EMPLOYEE', 'TEAM_MANAGER', 'TASK_MANAGER', 'ADMIN'].map(role => (
+      <label key={role}>
+        <input
+          type="checkbox"
+          checked={form.roles.includes(role)}
+          onChange={() => toggleRole(role)}
+        />
+        {ROLE_LABELS[role]}
+      </label>
+    ))}
+  </div>
+</div> <button className="btn primary">Create account</button></form>
+    <div className="panel"><SectionHead title="Pending role requests" subtitle="Approve or reject employee requests for elevated access."/>{roleRequests.map(e=><div className="role-request" key={e._id}><div><b>{e.name}</b><span>{e.employeeId} · {e.email}</span><small>Requested: {e.pendingRoleRequests?.join(', ')}</small></div><div><button className="btn success small" onClick={()=>onRole(e._id,{decision:'APPROVE'})}>Approve</button><button className="btn danger small" onClick={()=>onRole(e._id,{decision:'REJECT'})}>Reject</button></div></div>)}{!roleRequests.length&&<Empty text="No pending role requests."/>}</div>
+    <div className="panel"><SectionHead title="New skill requests" subtitle="Review employee-submitted skills. Similar catalogue matches are shown so you can link duplicates instead of creating aliases manually."/>{skillRequests.filter(r=>r.status==='PENDING').map(r=><SkillRequestReview key={r._id} request={r} onApprove={onSkillRequestApprove} onReject={onSkillRequestReject}/>)}{!skillRequests.some(r=>r.status==='PENDING')&&<Empty text="No pending skill requests."/>}</div>
+    <div className="panel table-wrap"><SectionHead title="Employee directory" subtitle={`${employees.length} registered employees`}/><table><thead><tr><th>Employee</th><th>Department / Team</th><th>Job title</th><th>Roles</th><th>Status</th><th>Access</th></tr></thead><tbody>{employees.map(e=><tr key={e._id}><td><b>{e.name}</b><small>{e.employeeId} · {e.email}</small></td><td>{e.department} / {e.team}</td><td>{e.jobTitle}</td><td>{e.roles?.join(', ')}</td><td>{e.isActive?'Active':'Inactive'}</td><td><button className={`btn small ${e.isActive?'danger':'success'}`} onClick={()=>onEmployeeUpdate(e._id,{isActive:!e.isActive})}>{e.isActive?'Deactivate':'Activate'}</button></td></tr>)}</tbody></table></div>
+    <div className="panel"><SectionHead title="Skill catalogue" subtitle="Maintain skills available for employee profiles and task requirements."/><SkillCatalog skills={skills} onCreate={onSkillCreate} onDelete={onSkillDelete}/></div></>;
+}
 function SkillRequestReview({request,onApprove,onReject}) {
   const [reason,setReason]=useState(''); const [busy,setBusy]=useState(false); const [error,setError]=useState('');
   const review=async(action,existingSkillId)=>{setBusy(true);setError('');try{if(action==='approve')await onApprove(request._id,{existingSkillId,category:request.category,reviewReason:reason});else if(!reason.trim())throw new Error('Add a rejection reason first.');else await onReject(request._id,{reason});}catch(e){setError(e.message);}finally{setBusy(false);}};
