@@ -30,6 +30,8 @@ export const createInterest = async (req, res) => {
       return res
         .status(404)
         .json({ success: false, message: "Task not found." });
+    if (String(task.department || "").trim().toLowerCase() !== String(req.employee.department || "").trim().toLowerCase())
+      return res.status(403).json({ success: false, message: "You can express interest only in tasks from your own department." });
     if (!["OPEN", "IN_PROGRESS"].includes(task.status))
       return res
         .status(400)
@@ -49,6 +51,8 @@ export const createInterest = async (req, res) => {
       _id: req.employee.teamManager,
       isActive: true,
       roles: "TEAM_MANAGER",
+      department: req.employee.department,
+      team: req.employee.team,
     });
     if (!manager)
       return res
@@ -199,6 +203,8 @@ export const decideByTaskManager = async (req, res) => {
           success: false,
           message: "Only this task's task manager can decide.",
         });
+    if (String(doc.employee.department || "").trim().toLowerCase() !== String(doc.task.department || "").trim().toLowerCase())
+      return res.status(403).json({ success: false, message: "Employees can only be assigned to tasks within their own department." });
     if (
       doc.status !== "PENDING_TASK_MANAGER_DECISION" ||
       doc.managerStatus !== "APPROVED"

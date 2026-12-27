@@ -32,6 +32,7 @@ export const matchEmployeesToTask = async (req, res) => {
       });
     const employees = await Employee.find({
       isActive: true,
+      department: task.department,
       _id: { $ne: task.createdBy },
     }).populate("skills.skill", "name category");
     const results = (await Promise.all(employees.map(async (employee) => {

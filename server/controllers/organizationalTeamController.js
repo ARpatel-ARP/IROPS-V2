@@ -13,17 +13,19 @@ export const getOrganizationalTeams = async (req, res) => {
 export const createOrganizationalTeam = async (req, res) => {
   try {
     const name = String(req.body.name || "").trim().replace(/\s+/g, " ");
-    if (!name) return res.status(400).json({ success: false, message: "Team name is required." });
+    const department = String(req.body.department || "").trim().replace(/\s+/g, " ");
+    if (!name || !department) return res.status(400).json({ success: false, message: "Both department and team name are required." });
     const existing = await OrganizationalTeam.findOne({ name: { $regex: `^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" } });
     if (existing) {
-      if (!existing.isActive) {
-        existing.isActive = true;
-        await existing.save();
-        return res.status(200).json({ success: true, message: "Organisational team reactivated.", data: existing });
+      if (existing.department && existing.department.toLowerCase() !== department.toLowerCase()) {
+        return res.status(409).json({ success: false, message: `This team already belongs to ${existing.department}.` });
       }
-      return res.status(409).json({ success: false, message: "This organisational team already exists." });
+      existing.department = department;
+      existing.isActive = true;
+      await existing.save();
+      return res.status(200).json({ success: true, message: "Organisational team updated/reactivated with its department.", data: existing });
     }
-    const team = await OrganizationalTeam.create({ name, createdBy: req.employee._id });
+    const team = await OrganizationalTeam.create({ name, department, createdBy: req.employee._id });
     res.status(201).json({ success: true, message: "Organisational team created.", data: team });
   } catch (error) {
     res.status(error.code === 11000 ? 409 : 400).json({ success: false, message: error.message });

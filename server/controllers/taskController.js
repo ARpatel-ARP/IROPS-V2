@@ -43,6 +43,8 @@ export const createTask = async (req, res) => {
           message:
             "Title, description, department, required skills and valid team size are required.",
         });
+    if (!req.employee.roles.includes("ADMIN") && department.trim().toLowerCase() !== String(req.employee.department || "").trim().toLowerCase())
+      return res.status(403).json({ success: false, message: "You can create tasks only for your own department." });
     if (!["DRAFT", "OPEN"].includes(status))
       return res
         .status(400)
@@ -118,7 +120,7 @@ export const getTasks = async (req, res) => {
   try {
     const filter = {};
     if (req.query.status) filter.status = req.query.status;
-    if (req.query.department) filter.department = new RegExp(`^${String(req.query.department).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i");
+    if (req.employee.roles.includes("ADMIN")) { if (req.query.department) filter.department = new RegExp("^" + String(req.query.department).replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i"); } else { filter.department = new RegExp("^" + String(req.employee.department || "").replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "$", "i"); }
     if (req.query.priority) filter.priority = req.query.priority.toUpperCase();
     if (req.query.projectManager && mongoose.isValidObjectId(req.query.projectManager)) filter.createdBy = req.query.projectManager;
     if (req.query.search) {
@@ -151,7 +153,7 @@ export const getTaskById = async (req, res) => {
       .status(400)
       .json({ success: false, message: "Invalid task ID." });
   const data = await populate(Task.findById(req.params.id));
-  if (!data)
+  if (!data || (!req.employee.roles.includes("ADMIN") && String(data.department).toLowerCase() !== String(req.employee.department || "").toLowerCase()))
     return res.status(404).json({ success: false, message: "Task not found." });
   res.json({ success: true, data });
 };
@@ -162,6 +164,8 @@ export const updateTask = async (req, res) => {
       return res
         .status(404)
         .json({ success: false, message: "Task not found." });
+    if (!req.employee.roles.includes("ADMIN") && String(task.department).toLowerCase() !== String(req.employee.department || "").toLowerCase())
+      return res.status(404).json({ success: false, message: "Task not found." });
     if (
       !req.employee.roles.includes("ADMIN") &&
       !task.createdBy.equals(req.employee._id)
@@ -186,6 +190,8 @@ export const updateTask = async (req, res) => {
       "allocationHoursPerDay",
       "progress",
     ];
+    if (!req.employee.roles.includes("ADMIN") && req.body.department !== undefined && String(req.body.department).trim().toLowerCase() !== String(task.department).toLowerCase())
+      return res.status(403).json({ success: false, message: "You cannot move a task into another department." });
     for (const k of allowed)
       if (req.body[k] !== undefined) task[k] = req.body[k];
     if (task.deadline && task.startDate && task.deadline < task.startDate)
